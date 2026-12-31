@@ -29,6 +29,7 @@
       padding: 12px;
     }
     .os-window {
+      position: relative;
       width: min(1080px, 100%);
       height: min(960px, calc(100vh - 24px));
       min-height: 360px;
@@ -44,10 +45,10 @@
       display: none;
       flex: 1 1 auto;
       min-height: 0;
-      align-items: center;
-      justify-content: center;
-      padding: 10px 16px 6px;
-      background: linear-gradient(180deg, rgba(17, 24, 33, 0.85), rgba(11, 15, 20, 0.25));
+      align-items: stretch;
+      justify-content: stretch;
+      padding: 0;
+      background: #000;
     }
     #display-panel.visible {
       display: flex;
@@ -56,14 +57,13 @@
       display: block;
       width: 100%;
       height: 100%;
-      max-width: 100%;
-      max-height: 100%;
-      object-fit: contain;
+      max-width: none;
+      max-height: none;
+      object-fit: fill;
       image-rendering: auto;
-      border: 1px solid var(--border);
-      border-radius: 8px;
+      border: 0;
+      border-radius: 0;
       background: #000;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
       cursor: pointer;
       touch-action: none;
       user-select: none;
@@ -84,6 +84,7 @@
       gap: 6px;
     }
     .badges button,
+    #intro-panel button,
     #terminal-bar button,
     #display-fullscreen-exit {
       border: 1px solid var(--border);
@@ -96,6 +97,7 @@
       cursor: pointer;
     }
     .badges button:hover,
+    #intro-panel button:hover,
     #terminal-bar button:hover,
     #display-fullscreen-exit:hover {
       color: var(--text);
@@ -130,9 +132,9 @@
       box-shadow: none;
     }
     body.display-fullscreen .top-bar,
+    body.display-fullscreen #intro-panel,
     body.display-fullscreen #terminal-bar,
-    body.display-fullscreen section#terminal,
-    body.display-fullscreen footer.hint {
+    body.display-fullscreen section#terminal {
       display: none !important;
     }
     body.display-fullscreen #display-panel {
@@ -207,8 +209,7 @@
       background: linear-gradient(180deg, rgba(17, 24, 33, 0.65), rgba(11, 15, 20, 0.35));
     }
     .os-window.has-display:not(.terminal-expanded) section#terminal {
-      flex: 0 0 96px;
-      padding: 8px 16px;
+      display: none;
     }
     .os-window.has-display.terminal-expanded section#terminal {
       flex: 0 0 42%;
@@ -245,12 +246,32 @@
     #command:disabled {
       display: none;
     }
-    footer.hint {
-      padding: 6px 14px 8px;
-      font-size: 11px;
-      color: var(--muted);
+    #intro-panel {
+      display: none;
+      position: absolute;
+      top: 46px;
+      right: 14px;
+      z-index: 60;
+      width: min(420px, calc(100% - 28px));
+      padding: 10px 12px;
       background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+      font-size: 11px;
+      line-height: 1.55;
+      color: var(--text);
     }
+    #intro-panel.visible { display: block; }
+    #intro-panel .intro-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    #intro-panel p { margin: 0; }
   </style>
 </head>
 <body>
@@ -261,9 +282,17 @@
       <span class="badges">
         <span class="chip">wasm32</span>
         <span class="chip" id="status">booting</span>
+        <button id="intro-toggle" type="button" title="系统介绍" aria-pressed="false">介绍</button>
         <button id="fullscreen-toggle" type="button" title="浏览器全屏运行" aria-pressed="false">全屏</button>
       </span>
     </header>
+    <div id="intro-panel" role="dialog" aria-label="系统介绍">
+      <div class="intro-head">
+        <span>系统介绍</span>
+        <button id="intro-close" type="button">关闭</button>
+      </div>
+      <p>单一 wasm 系统模块：复用 kernel-posix/process/posix/vfs 与 musl 1.2.5；boot script 由系统内 sh 从 OAFS2 镜像读取执行，结束后进入交互 shell（oa&gt;）；display.v1 输出可呈现在 canvas 上。</p>
+    </div>
     <section id="display-panel" aria-label="OS-Anything display">
       <canvas id="display-canvas" width="1280" height="800"></canvas>
     </section>
@@ -275,7 +304,6 @@
       <pre id="screen"><span id="output"></span><input id="command" type="text"
         spellcheck="false" autocomplete="off" aria-label="命令输入" disabled></pre>
     </section>
-    <footer class="hint">单一 wasm 系统模块：复用 kernel-posix/process/posix/vfs 与 musl 1.2.5；boot script 由系统内 sh 从 OAFS2 镜像读取执行，结束后进入交互 shell（oa&gt;）；display.v1 输出可呈现在 canvas 上。</footer>
   </main>
   <button id="display-fullscreen-exit" type="button" title="退出桌面全屏 (Esc)">退出全屏</button>
   <script src="./config.js"></script>
@@ -295,6 +323,9 @@
       var displayCtx = displayCanvas ? displayCanvas.getContext("2d") : null;
       var terminalToggle = document.getElementById("terminal-toggle");
       var fullscreenToggle = document.getElementById("fullscreen-toggle");
+      var introToggle = document.getElementById("intro-toggle");
+      var introPanel = document.getElementById("intro-panel");
+      var introClose = document.getElementById("intro-close");
       var displayFullscreenToggle = document.getElementById("display-fullscreen-toggle");
       var displayFullscreenExit = document.getElementById("display-fullscreen-exit");
       var body = document.body;
@@ -304,23 +335,10 @@
 
       function canvasPoint(event) {
         var rect = displayCanvas.getBoundingClientRect();
-        var imgRatio = displayCanvas.width / displayCanvas.height;
-        var boxRatio = rect.height > 0 ? rect.width / rect.height : imgRatio;
-        var dw = rect.width;
-        var dh = rect.height;
-        var ox = 0;
-        var oy = 0;
-        if (boxRatio > imgRatio) {
-          dw = rect.height * imgRatio;
-          ox = (rect.width - dw) / 2;
-        } else {
-          dh = rect.width / imgRatio;
-          oy = (rect.height - dh) / 2;
-        }
-        var sx = dw > 0 ? displayCanvas.width / dw : 1;
-        var sy = dh > 0 ? displayCanvas.height / dh : 1;
-        var x = Math.floor((event.clientX - rect.left - ox) * sx);
-        var y = Math.floor((event.clientY - rect.top - oy) * sy);
+        var sx = rect.width > 0 ? displayCanvas.width / rect.width : 1;
+        var sy = rect.height > 0 ? displayCanvas.height / rect.height : 1;
+        var x = Math.floor((event.clientX - rect.left) * sx);
+        var y = Math.floor((event.clientY - rect.top) * sy);
         if (x < 0) x = 0;
         if (y < 0) y = 0;
         if (x >= displayCanvas.width) x = displayCanvas.width - 1;
@@ -435,8 +453,17 @@
         }
         updateWebFullscreenUi();
       }
+      function setIntroOpen(on) {
+        if (!introPanel) return;
+        introPanel.classList.toggle("visible", on);
+        if (introToggle) {
+          introToggle.textContent = on ? "收起介绍" : "介绍";
+          introToggle.setAttribute("aria-pressed", on ? "true" : "false");
+        }
+      }
       function setDisplayFullscreen(on) {
         if (on && !osWindow.classList.contains("has-display")) return;
+        if (on) setIntroOpen(false);
         body.classList.toggle("display-fullscreen", on);
         if (on) pointerDown = false;
         if (displayFullscreenToggle) {
@@ -444,6 +471,23 @@
           displayFullscreenToggle.setAttribute("aria-pressed", on ? "true" : "false");
         }
       }
+      if (introToggle) {
+        introToggle.addEventListener("click", function (event) {
+          event.stopPropagation();
+          setIntroOpen(!introPanel.classList.contains("visible"));
+        });
+      }
+      if (introClose) {
+        introClose.addEventListener("click", function () {
+          setIntroOpen(false);
+        });
+      }
+      document.addEventListener("pointerdown", function (event) {
+        if (!introPanel || !introPanel.classList.contains("visible")) return;
+        if (introPanel.contains(event.target)) return;
+        if (introToggle && introToggle.contains(event.target)) return;
+        setIntroOpen(false);
+      });
       if (fullscreenToggle) {
         fullscreenToggle.addEventListener("click", function () {
           setWebFullscreen(!body.classList.contains("os-fullscreen"));
@@ -466,6 +510,8 @@
         if (body.classList.contains("display-fullscreen")) {
           setDisplayFullscreen(false);
           event.preventDefault();
+        } else if (introPanel && introPanel.classList.contains("visible")) {
+          setIntroOpen(false);
         } else if (webFullscreenFallback) {
           setWebFullscreen(false);
         }

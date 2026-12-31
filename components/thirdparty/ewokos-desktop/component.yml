@@ -8,7 +8,7 @@ id: ewokos-desktop
 role: runtime
 version: 0.1.0
 status: experimental
-description: "第三方 purefactory/ewokos-desktop 移植（Desk Protocol v1.3 协议与几何参考实现 + libdui SDF 绘制/主题 token 加载 + 8x16 字体回退 + OS-Anything display.v1/内存渲染 backend 与桌面 Shell 演示）。"
+description: "第三方 purefactory/ewokos-desktop 移植（Desk Protocol v1.3 协议与几何参考实现 + libdui SDF 绘制/主题 token 加载 + wasm TTF 字体加载与 8x16 回退 + OS-Anything display.v1/内存渲染 backend + 可点击 Dock 应用窗口的桌面 Shell）。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -40,6 +40,7 @@ implementations:
     sources: &edesk_sources
       - port/desk_compat.c
       - port/desk_demo.c
+      - port/desk_apps.c
       - port/desk_shell.c
       - port/dui_font_osa.c
       - $third_party/libs/protocol/src/desk_geometry.c

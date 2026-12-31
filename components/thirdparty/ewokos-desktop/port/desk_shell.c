@@ -23,7 +23,9 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "desk_apps.h"
 #include "desk_compat.h"
+#include "dui/font.h"
 #include "input_wasm.h"
 #include "libuser.h"
 
@@ -160,19 +162,36 @@ static void shell_copy(char *dst, size_t cap, const char *src) {
     dst[n] = 0;
 }
 
+static int text_px(int scale) {
+    if (scale < 1) {
+        scale = 1;
+    }
+    return 16 * scale;
+}
+
 static int text_w(const char *s, int scale) {
-    return s ? (int)strlen(s) * 8 * scale : 0;
+    if (!s || scale < 1) {
+        return 0;
+    }
+    return dui_text_width(dui_font_role(DUI_FONT_ROLE_UI), text_px(scale), s);
 }
 
 static void draw_text(gfx_t *g, int x, int y, const char *s, uint32_t color,
                       int scale) {
-    gfx_text(g, x, y, s, color, scale);
+    if (!s || scale < 1) {
+        return;
+    }
+    dui_text_draw(g, dui_font_role(DUI_FONT_ROLE_UI), text_px(scale), x, y, s,
+                  color);
 }
 
 static void draw_text_bold(gfx_t *g, int x, int y, const char *s,
                            uint32_t color, int scale) {
-    gfx_text(g, x, y, s, color, scale);
-    gfx_text(g, x + scale, y, s, color, scale);
+    if (!s || scale < 1) {
+        return;
+    }
+    dui_text_draw_styled(g, dui_font_role(DUI_FONT_ROLE_UI), text_px(scale), x,
+                         y, s, color, true, false, 0, 0, 0, 0);
 }
 
 static void draw_text_centered(gfx_t *g, int cx, int y, const char *s,
@@ -1119,9 +1138,11 @@ static void shell_draw_about(gfx_t *g) {
     shell_copy(values[5], sizeof(values[5]), safe_text);
     shell_copy(values[6], sizeof(values[6]),
                S.about_open ? "Desktop Shell active" : "Desktop Shell active");
-    shell_copy(values[7], sizeof(values[7]),
-               S.light_mode ? "Apple Light - Sarasa Mono SC"
-                            : "EwokOS Dark - Sarasa Mono SC");
+    char appearance[64];
+    oa_snprintf(appearance, sizeof(appearance), "%s - %s",
+                S.light_mode ? "Apple Light" : "EwokOS Dark",
+                dui_font_name(dui_font_role(DUI_FONT_ROLE_UI)));
+    shell_copy(values[7], sizeof(values[7]), appearance);
     for (int i = 0; i < 8; i++) {
         int ry = card_y + 6 + i * 24;
         int label_w = 112;
@@ -1271,7 +1292,7 @@ static void shell_draw_dock(gfx_t *g) {
         }
         int oy = (S.pressed_dock == i) ? 1 : 0;
         draw_app_icon(g, S.dock[i].icon, ix, iy + oy, icon);
-        if (S.selected_dock == i || i == S.selected_dock) {
+        if (oa_desk_apps_is_open(S.dock[i].app_id)) {
             dui_draw_circle_fill(g, cx, iy + icon + 6, 2, 0xD9FFFFFFU);
         }
         ix += icon + gap;
@@ -1306,6 +1327,7 @@ static void shell_draw_toast(gfx_t *g) {
 static void shell_draw(
     gfx_t *g) {
     shell_draw_desktop(g);
+    oa_desk_apps_draw(g, S.light_mode);
     shell_draw_menu_dropdown(g);
     shell_draw_about(g);
     shell_draw_cc(g);
@@ -1359,6 +1381,20 @@ static int shell_menubar_hit(int x, int y) {
     return -1;
 }
 
+static void shell_open_app_by_id(const char *id, const char *fallback_label,
+                                 const char *fallback_icon) {
+    const char *label = fallback_label;
+    const char *icon = fallback_icon;
+    for (int i = 0; i < S.dock_count; i++) {
+        if (icon_is(S.dock[i].id, id) || icon_is(S.dock[i].app_id, id)) {
+            label = S.dock[i].label;
+            icon = S.dock[i].icon;
+            break;
+        }
+    }
+    oa_desk_apps_open(id, label, icon, S.width, S.height);
+}
+
 static void shell_handle_action(int action) {
     switch (action) {
     case ACT_ABOUT:
@@ -1368,22 +1404,22 @@ static void shell_handle_action(int action) {
         S.menu_open = -1;
         break;
     case ACT_SETTINGS:
-        S.cc_open = 1;
+        shell_open_app_by_id("settings", "Settings", "settings");
         S.menu_open = -1;
-        shell_set_toast("System Settings opened in Control Center");
         break;
     case ACT_TASKMGR:
+        shell_open_app_by_id("taskmgr", "Task Manager", "taskmgr");
         S.menu_open = -1;
-        shell_set_toast("Task Manager: desktop process active");
         break;
     case ACT_FINDER:
+        shell_open_app_by_id("finder", "Finder", "finder");
         S.menu_open = -1;
-        shell_set_toast("Finder launch requested");
         break;
     case ACT_QUIT:
         S.menu_open = -1;
         S.about_open = 0;
         S.cc_open = 0;
+        oa_desk_apps_close_all();
         shell_set_toast("EwokOS desktop web session");
         break;
     case ACT_TOGGLE_THEME:
@@ -1453,13 +1489,13 @@ static int shell_handle_cc_click(int x, int y) {
     if (rect_contains(x, y, qx + qw + 10, row3_y, qw, 100)) {
         S.cc_open = 0;
         S.menu_open = -1;
-        shell_set_toast("System Settings opened");
+        shell_open_app_by_id("settings", "Settings", "settings");
         return 1;
     }
     if (rect_contains(x, y, qx, row3_y, qw, 100)) {
         S.cc_open = 0;
         S.menu_open = -1;
-        shell_set_toast("Task Manager: desktop process active");
+        shell_open_app_by_id("taskmgr", "Task Manager", "taskmgr");
         return 1;
     }
     return 1;
@@ -1531,15 +1567,17 @@ static void shell_click(int x, int y) {
             return;
         }
     }
+    /* Application windows. */
+    if (oa_desk_apps_pointer_down(x, y)) {
+        S.menu_open = -1;
+        S.pressed_dock = -1;
+        return;
+    }
     /* Dock. */
     int dock_hit = shell_dock_hit(x, y);
     if (dock_hit >= 0) {
         S.pressed_dock = dock_hit;
         S.selected_dock = dock_hit;
-        char msg[64];
-        oa_snprintf(msg, sizeof(msg), "Launching %s",
-                    S.dock[dock_hit].label);
-        shell_set_toast(msg);
         return;
     }
     S.menu_open = -1;
@@ -1564,6 +1602,8 @@ int oa_desktop_shell_input(const input_event_t *ev) {
         if (S.dragging_about && S.mouse_down) {
             S.about_x = x - S.drag_dx;
             S.about_y = y - S.drag_dy;
+        } else {
+            (void)oa_desk_apps_pointer_move(x, y, S.mouse_down);
         }
         S.hover_dock = shell_dock_hit(x, y);
         int hit = shell_menubar_hit(x, y);
@@ -1583,11 +1623,14 @@ int oa_desktop_shell_input(const input_event_t *ev) {
     if (kind == INPUT_WASM_POINTER_UP || !ev->value) {
         S.mouse_down = 0;
         S.dragging_about = 0;
+        oa_desk_apps_pointer_up(x, y);
         int dock_hit = shell_dock_hit(x, y);
         if (S.pressed_dock >= 0 && dock_hit == S.pressed_dock) {
+            const shell_dock_item_t *item = &S.dock[dock_hit];
+            oa_desk_apps_open(item->app_id, item->label, item->icon, S.width,
+                              S.height);
             char msg[64];
-            oa_snprintf(msg, sizeof(msg), "Launching %s",
-                        S.dock[dock_hit].label);
+            oa_snprintf(msg, sizeof(msg), "Opened %s", item->label);
             shell_set_toast(msg);
         }
         S.pressed_dock = -1;
@@ -1613,6 +1656,7 @@ int oa_desktop_shell_init(const char *config_path, const char *wallpaper_path) {
     S.volume = 72;
     S.width = 1280;
     S.height = 800;
+    oa_desk_apps_init();
     shell_load_config(config_path);
     (void)shell_load_wallpaper(wallpaper_path, S.width, S.height);
     shell_layout_menubar(S.width);

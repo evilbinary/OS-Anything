@@ -21,6 +21,7 @@ verify:
   kind: sim
   expect:
     - "[ewokos-desktop-test] backend display.v1"
+    - "[desk] font loaded: /ext2/Roboto-Regular.ttf"
     - "[ewokos-desktop-test] render 1280x800 checksum="
     - "[ewokos-desktop-test] pixels ok"
     - "[ewokos-desktop-test] done"
@@ -87,6 +88,7 @@ build:
   user_files:
     - { path: shell.json, source: components/thirdparty/ewokos-desktop/resources/etc/desk/shell.json }
     - { path: starwars.jpg, source: components/thirdparty/ewokos-desktop/resources/usr/system/wallpapers/starwars.jpg }
+    - { path: Roboto-Regular.ttf, source: components/user/yui-demo/resources/assets/Roboto-Regular.ttf }
   boot_script: |
     desktop
     echo EwokOS Desktop ready

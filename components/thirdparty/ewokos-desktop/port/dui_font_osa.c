@@ -8,8 +8,10 @@
  * On the microkernel EL0 target glyphs are rasterized from the deployed
  * TrueType face (/usr/system/fonts/SarasaMonoSC-Regular.ttf) through the
  * `nsh_osa_helper` Rust library, using the same skrifa metrics as the NSH
- * layout engine.  Host builds / missing font fall back to the 8x16 bitmap
- * font so the port stays self-contained and host unit tests remain valid.
+ * layout engine.  On WebAssembly a TrueType face is loaded from the wasm
+ * filesystem (/ext2/font.ttf and configured fallbacks) and rasterized with
+ * stb_truetype.  Host builds or a missing font fall back to the 8x16 bitmap
+ * font so the port always stays usable and host unit tests remain valid.
  */
 
 #include "dui/font.h"
@@ -25,6 +27,249 @@
 #else
 #define OSA_TTF_HELPER 0
 #endif
+
+#if defined(__wasm__)
+#define OSA_STB_TTF 1
+#else
+#define OSA_STB_TTF 0
+#endif
+
+static uint32_t utf8_next(const unsigned char **pp);
+static void blend_over(gfx_t *g, int32_t x, int32_t y, uint32_t color,
+                       uint32_t cov);
+
+#if OSA_STB_TTF
+#include <math.h>
+
+#include "libuser.h"
+
+#define STB_TRUETYPE_IMPLEMENTATION
+#define STBTT_STATIC
+static float osa_stbtt_sqrt(float x) {
+    if (x <= 0.0f) {
+        return 0.0f;
+    }
+    float r = x > 1.0f ? x : 1.0f;
+    for (int i = 0; i < 16; i++) {
+        r = 0.5f * (r + x / r);
+    }
+    return r;
+}
+#define STBTT_sqrt(x) osa_stbtt_sqrt((float)(x))
+#define STBTT_pow(x, y) pow((double)(x), (double)(y))
+#define STBTT_fmod(x, y) fmod((double)(x), (double)(y))
+#define STBTT_acos(x) acos((double)(x))
+#include "stb_truetype.h"
+
+#define OSA_WASM_FONT_MAX (512U * 1024U)
+#define OSA_WASM_GLYPH_MAX 160
+static unsigned char g_wasm_font_data[OSA_WASM_FONT_MAX];
+static stbtt_fontinfo g_wasm_font;
+static int g_wasm_font_ok;
+static int g_wasm_font_probed;
+static const char *g_wasm_font_path;
+static unsigned char g_wasm_glyph_bmp[OSA_WASM_GLYPH_MAX * OSA_WASM_GLYPH_MAX];
+
+static int wasm_font_read_file(const char *path, size_t *out_len) {
+    int fd = (int)oa_open(path, OA_O_RDONLY, 0);
+    if (fd < 0) {
+        return 0;
+    }
+    long sz = oa_lseek(fd, 0, 2);
+    if (sz <= 0 || (size_t)sz > sizeof(g_wasm_font_data)) {
+        (void)oa_close(fd);
+        return 0;
+    }
+    if (oa_lseek(fd, 0, 0) < 0) {
+        (void)oa_close(fd);
+        return 0;
+    }
+    size_t got = 0;
+    while (got < (size_t)sz) {
+        long n = oa_read(fd, g_wasm_font_data + got,
+                         (unsigned long)((size_t)sz - got));
+        if (n <= 0) {
+            break;
+        }
+        got += (size_t)n;
+    }
+    (void)oa_close(fd);
+    if (got != (size_t)sz) {
+        return 0;
+    }
+    *out_len = got;
+    return 1;
+}
+
+static int wasm_font_load(void) {
+    if (g_wasm_font_probed) {
+        return g_wasm_font_ok;
+    }
+    g_wasm_font_probed = 1;
+    static const char *const candidates[] = {
+        "/ext2/font.ttf",
+        "/ext2/Roboto-Regular.ttf",
+        "/ext2/JetBrainsMono-Regular.ttf",
+        "/ext2/SarasaMonoSC-Regular.ttf",
+        "/usr/system/fonts/SarasaMonoSC-Regular.ttf",
+    };
+    for (unsigned i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
+        size_t len = 0;
+        if (!wasm_font_read_file(candidates[i], &len)) {
+            continue;
+        }
+        int offset = stbtt_GetFontOffsetForIndex(g_wasm_font_data, 0);
+        if (offset < 0) {
+            continue;
+        }
+        if (!stbtt_InitFont(&g_wasm_font, g_wasm_font_data, offset)) {
+            continue;
+        }
+        g_wasm_font_ok = 1;
+        g_wasm_font_path = candidates[i];
+        break;
+    }
+    if (g_wasm_font_ok) {
+        oa_puts("[desk] font loaded: ");
+        oa_puts(g_wasm_font_path ? g_wasm_font_path : "?");
+        oa_puts("\n");
+    } else {
+        oa_puts("[desk] font fallback: 8x16\n");
+    }
+    return g_wasm_font_ok;
+}
+
+static int32_t wasm_advance_64(int32_t px, int codepoint) {
+    float scale = stbtt_ScaleForPixelHeight(&g_wasm_font, (float)px);
+    int adv = 0, lsb = 0;
+    stbtt_GetCodepointHMetrics(&g_wasm_font, codepoint, &adv, &lsb);
+    (void)lsb;
+    if (adv <= 0) {
+        adv = codepoint > 0x2E80 ? px : px / 2;
+    }
+    return (int32_t)((float)adv * scale * 64.0f + 0.5f);
+}
+
+static int32_t wasm_width_64(int32_t px, const char *text) {
+    if (!text || !g_wasm_font_ok) {
+        return 0;
+    }
+    int64_t pen = 0;
+    const unsigned char *p = (const unsigned char *)text;
+    while (*p) {
+        uint32_t cp = utf8_next(&p);
+        if (cp == 0) {
+            break;
+        }
+        pen += wasm_advance_64(px, (int)cp);
+    }
+    return (int32_t)pen;
+}
+
+static int32_t wasm_face_metrics(int32_t px, int32_t *ascender,
+                                 int32_t *height) {
+    if (!g_wasm_font_ok) {
+        return 0;
+    }
+    int asc = 0, desc = 0, gap = 0;
+    stbtt_GetFontVMetrics(&g_wasm_font, &asc, &desc, &gap);
+    float scale = stbtt_ScaleForPixelHeight(&g_wasm_font, (float)px);
+    int32_t a = (int32_t)((float)asc * scale + 0.5f);
+    int32_t h = (int32_t)((float)(asc - desc) * scale + 0.5f);
+    if (a <= 0) {
+        a = px;
+    }
+    if (h <= 0) {
+        h = px;
+    }
+    *ascender = a;
+    *height = h;
+    return 1;
+}
+
+static void wasm_draw_text(gfx_t *g, int32_t px, int32_t x, int32_t y,
+                           const char *text, uint32_t color, bool bold,
+                           int32_t max_w, bool has_clip, int32_t cx, int32_t cy,
+                           int32_t cw, int32_t ch) {
+    if (!g || !g->px || !text || !text[0] || !g_wasm_font_ok) {
+        return;
+    }
+    int32_t cx0 = 0, cy0 = 0, cx1 = g->w, cy1 = g->h;
+    if (has_clip) {
+        if (cw <= 0 || ch <= 0) {
+            return;
+        }
+        if (cx > cx0) cx0 = cx;
+        if (cy > cy0) cy0 = cy;
+        if (cx + cw < cx1) cx1 = cx + cw;
+        if (cy + ch < cy1) cy1 = cy + ch;
+        if (cx0 >= cx1 || cy0 >= cy1) {
+            return;
+        }
+    }
+    int32_t asc = px, fh = px;
+    if (!wasm_face_metrics(px, &asc, &fh)) {
+        return;
+    }
+    float scale = stbtt_ScaleForPixelHeight(&g_wasm_font, (float)px);
+    int32_t baseline_y = y + asc;
+    int64_t pen_64 = 0;
+    int64_t max_w_64 = max_w > 0 ? (int64_t)max_w * 64 : 0;
+    const unsigned char *p = (const unsigned char *)text;
+    while (*p) {
+        uint32_t cp = utf8_next(&p);
+        if (cp == 0) {
+            break;
+        }
+        int32_t adv = wasm_advance_64(px, (int)cp);
+        if (max_w_64 > 0 && pen_64 + adv > max_w_64) {
+            break;
+        }
+        int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        stbtt_GetCodepointBitmapBox(&g_wasm_font, (int)cp, scale, scale, &x0,
+                                    &y0, &x1, &y1);
+        int gw = x1 - x0;
+        int gh = y1 - y0;
+        if (gw > 0 && gh > 0 && gw <= OSA_WASM_GLYPH_MAX &&
+            gh <= OSA_WASM_GLYPH_MAX) {
+            stbtt_MakeCodepointBitmap(&g_wasm_font, g_wasm_glyph_bmp, gw, gh,
+                                      gw, scale, scale, (int)cp);
+            int32_t gx = x + (int32_t)((pen_64 + 32) >> 6) + x0;
+            int32_t gy = baseline_y + y0;
+            int32_t draw_w = bold ? gw + 1 : gw;
+            int32_t sx0 = gx < cx0 ? cx0 - gx : 0;
+            int32_t sy0 = gy < cy0 ? cy0 - gy : 0;
+            int32_t sx1 = (gx + draw_w > cx1) ? cx1 - gx : draw_w;
+            int32_t sy1 = (gy + gh > cy1) ? cy1 - gy : gh;
+            for (int32_t j = sy0; j < sy1; j++) {
+                const unsigned char *srow =
+                    g_wasm_glyph_bmp + (size_t)j * (size_t)gw;
+                int32_t py = gy + j;
+                if (py < 0 || py >= g->h) {
+                    continue;
+                }
+                for (int32_t i = sx0; i < sx1; i++) {
+                    uint32_t cov;
+                    if (!bold) {
+                        cov = i < gw ? srow[i] : 0u;
+                    } else {
+                        uint32_t c0 = i < gw ? srow[i] : 0u;
+                        uint32_t c1 = i > 0 && i - 1 < gw ? srow[i - 1] : 0u;
+                        cov = c0 + ((c1 * 135u) >> 8);
+                        if (cov > 255u) {
+                            cov = 255u;
+                        }
+                    }
+                    if (cov) {
+                        blend_over(g, gx + i, py, color, cov);
+                    }
+                }
+            }
+        }
+        pen_64 += adv;
+    }
+}
+#endif /* OSA_STB_TTF */
 
 #if OSA_TTF_HELPER
 extern int osa_nsh_font_face_metrics_64(int32_t px, int32_t *ascender_64,
@@ -61,6 +306,10 @@ static bool ttf_available(void) {
     }
     g_ttf_probed = true;
     return g_ttf_ok;
+#elif OSA_STB_TTF
+    (void)g_ttf_probed;
+    (void)g_ttf_ok;
+    return wasm_font_load() != 0;
 #else
     return false;
 #endif
@@ -96,7 +345,24 @@ dui_font_t *dui_font_family(const char *name) {
 
 const char *dui_font_name(dui_font_t *f) {
     (void)f;
+#if OSA_STB_TTF
+    if (ttf_available()) {
+        const char *p = g_wasm_font_path;
+        if (p) {
+            const char *base = p;
+            for (const char *q = p; *q; q++) {
+                if (*q == '/') {
+                    base = q + 1;
+                }
+            }
+            return base;
+        }
+        return "wasm-ttf";
+    }
+    return "osa-8x16";
+#else
     return ttf_available() ? "sarasa-mono-sc" : "osa-8x16";
+#endif
 }
 
 /* ---- UTF-8 --------------------------------------------------------------- */
@@ -211,6 +477,12 @@ int32_t dui_font_height(dui_font_t *f, int32_t px) {
         if (ttf_face_metrics(px, &asc, &h)) return h;
     }
 #endif
+#if OSA_STB_TTF
+    if (ttf_available()) {
+        int32_t asc = 0, h = 0;
+        if (wasm_face_metrics(px, &asc, &h)) return h;
+    }
+#endif
     int32_t scale = px >= 64 ? 4 : (px >= 32 ? 2 : 1);
     return 16 * scale;
 }
@@ -222,6 +494,11 @@ int32_t dui_text_width(dui_font_t *f, int32_t px, const char *text) {
 #if OSA_TTF_HELPER
     if (ttf_available()) {
         return (ttf_width_64(px, text) + 32) >> 6;
+    }
+#endif
+#if OSA_STB_TTF
+    if (ttf_available()) {
+        return (wasm_width_64(px, text) + 32) >> 6;
     }
 #endif
     int32_t scale = px >= 64 ? 4 : (px >= 32 ? 2 : 1);
@@ -414,6 +691,13 @@ void dui_text_draw_clipped(gfx_t *g, dui_font_t *f, int32_t px, int32_t x,
         return;
     }
 #endif
+#if OSA_STB_TTF
+    if (ttf_available()) {
+        wasm_draw_text(g, px, x, y, text, color, false, 0, has_clip, cx, cy,
+                       cw, ch);
+        return;
+    }
+#endif
     bitmap_draw_clipped(g, px, x, y, text, color, false, has_clip, cx, cy, cw,
                         ch);
 }
@@ -429,6 +713,13 @@ void dui_text_draw_styled(gfx_t *g, dui_font_t *f, int32_t px, int32_t x,
     if (ttf_available()) {
         ttf_draw_text(g, px, x, y, text, color, bold, 0, has_clip, cx, cy, cw,
                       ch);
+        return;
+    }
+#endif
+#if OSA_STB_TTF
+    if (ttf_available()) {
+        wasm_draw_text(g, px, x, y, text, color, bold, 0, has_clip, cx, cy,
+                       cw, ch);
         return;
     }
 #endif
@@ -459,6 +750,14 @@ static void draw_box_common(gfx_t *g, dui_font_t *f, int32_t px, int32_t x,
         int32_t max_w = w > 0 ? x + w - tx : 0;
         ttf_draw_text(g, px, tx, ty, text, color, bold, max_w, has_clip, cx,
                       cy, cw, ch);
+        return;
+    }
+#endif
+#if OSA_STB_TTF
+    if (ttf_available()) {
+        int32_t max_w = w > 0 ? x + w - tx : 0;
+        wasm_draw_text(g, px, tx, ty, text, color, bold, max_w, has_clip, cx,
+                       cy, cw, ch);
         return;
     }
 #endif
