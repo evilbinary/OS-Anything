@@ -84,6 +84,17 @@
         console_has_input: function () {
           return pendingInput.length > 0 || inputLines.length > 0 ? 1 : 0;
         },
+        desktop_launch: function (ptr, len) {
+          if (!instance || !ptr || !len || typeof opts.onLaunchApp !== "function") return 0;
+          try {
+            var memory = instance.exports.memory.buffer;
+            if (ptr < 0 || len < 0 || ptr + len > memory.byteLength) return 0;
+            var id = decoder.decode(new Uint8Array(memory, ptr, len));
+            return opts.onLaunchApp(id) ? 1 : 0;
+          } catch (err) {
+            return 0;
+          }
+        },
         display_present: function (ptr, width, height, pitch) {
           if (!instance || !ptr || !width || !height || !pitch) return 0;
           if (typeof opts.onDisplay !== "function") return 0;

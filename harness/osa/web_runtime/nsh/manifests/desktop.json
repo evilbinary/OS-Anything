@@ -1,0 +1,22 @@
+{
+  "manifestVersion": 1,
+  "id": "com.ewokos.desktop",
+  "shortId": "desktop",
+  "name": "EwokOS Desktop",
+  "role": "shell",
+  "icon": "ewok",
+  "category": "system",
+  "formFactors": ["desktop", "tablet"],
+  "orientation": "any",
+  "launchMode": "singleInstance",
+  "window": {
+    "title": "EwokOS"
+  },
+  "capabilities": {
+    "windows": {
+      "overlay": true,
+      "levels": ["normal", "floating", "aboveDock", "desktopIcon", "screenSaver"]
+    },
+    "host": ["ewok.*"]
+  }
+}

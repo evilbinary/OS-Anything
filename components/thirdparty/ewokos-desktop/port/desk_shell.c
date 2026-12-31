@@ -29,6 +29,9 @@
 #include "input_wasm.h"
 #include "libuser.h"
 
+extern int oa_host_desktop_launch(const char *app_id, int len)
+    __attribute__((import_module("oa"), import_name("desktop_launch")));
+
 /* ---- wallpaper decode scratch (fixed linear-memory regions) ------------- */
 
 #define SHELL_SCRATCH_ADDR 0x41100000UL
@@ -1627,8 +1630,15 @@ int oa_desktop_shell_input(const input_event_t *ev) {
         int dock_hit = shell_dock_hit(x, y);
         if (S.pressed_dock >= 0 && dock_hit == S.pressed_dock) {
             const shell_dock_item_t *item = &S.dock[dock_hit];
-            oa_desk_apps_open(item->app_id, item->label, item->icon, S.width,
-                              S.height);
+            int launched = 0;
+            if (oa_host_desktop_launch) {
+                launched = oa_host_desktop_launch(item->app_id,
+                                                  (int)strlen(item->app_id));
+            }
+            if (!launched) {
+                oa_desk_apps_open(item->app_id, item->label, item->icon,
+                                  S.width, S.height);
+            }
             char msg[64];
             oa_snprintf(msg, sizeof(msg), "Opened %s", item->label);
             shell_set_toast(msg);

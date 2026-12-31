@@ -9,7 +9,7 @@ metadata:
   name: desktop-sim-web
   version: 0.1.0
   channel: edge
-  description: "ewokos-desktop 的 WebAssembly/浏览器交互桌面：按上游 /etc/desk/shell.json 与 starwars 壁纸渲染 EwokOS 桌面（菜单栏、下拉菜单、Dock、About、Control Center），通过 display-wasm canvas 输出与 input-wasm 指针事件支持点击/悬停/拖动，同时提供交互 shell（help、echo、ls、cat、uname、ps、poweroff 等）。"
+  description: "EwokOS 原版桌面 WebAssembly/浏览器交互环境：通过上游 nsh-platform-web 在浏览器 JS 引擎直接运行原版 ewokos-desktop TSX 桌面与 Finder/Terminal/Music/Video/Studio 3D/Prism/Weather/Settings/Hello 应用，字体、壁纸、shell.json 等按 user_files 配置打包进 web runtime，另保留 C 桌面回退与交互 shell（help、echo、ls、cat、uname、ps、poweroff 等）。"
   author: "evilbinary <rootntsd@gmail.com>"
   license: Apache-2.0
 
@@ -21,7 +21,7 @@ verify:
   kind: sim
   expect:
     - "[ewokos-desktop-test] backend display.v1"
-    - "[desk] font loaded: /ext2/Roboto-Regular.ttf"
+    - "[desk] font loaded: /ext2/SarasaMonoSC-Regular.ttf"
     - "[ewokos-desktop-test] render 1280x800 checksum="
     - "[ewokos-desktop-test] pixels ok"
     - "[ewokos-desktop-test] done"
@@ -83,12 +83,17 @@ policy:
   files: []
 
 build:
+  nsh_desktop: true
   user_backend: wasm
   user_libs: [musl, display-wasm, input-wasm, ewokos-desktop]
   user_files:
     - { path: shell.json, source: components/thirdparty/ewokos-desktop/resources/etc/desk/shell.json }
+    - { path: fonts.json, source: components/thirdparty/ewokos-desktop/resources/etc/desk/fonts.json }
+    - { path: theme.json, source: components/thirdparty/ewokos-desktop/resources/etc/desk/theme.json }
+    - { path: settings.json, source: components/thirdparty/ewokos-desktop/resources/etc/desk/settings.json }
+    - { path: display.json, source: components/thirdparty/ewokos-desktop/resources/etc/display.json }
     - { path: starwars.jpg, source: components/thirdparty/ewokos-desktop/resources/usr/system/wallpapers/starwars.jpg }
-    - { path: Roboto-Regular.ttf, source: components/user/yui-demo/resources/assets/Roboto-Regular.ttf }
+    - { path: SarasaMonoSC-Regular.ttf, source: components/thirdparty/ewokos-desktop/resources/usr/system/fonts/SarasaMonoSC-Regular.ttf }
   boot_script: |
     desktop
     echo EwokOS Desktop ready

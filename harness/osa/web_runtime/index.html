@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
   <title>OS-Anything · musl-sim web</title>
   <style>
     :root {
@@ -43,15 +44,20 @@
     }
     #display-panel {
       display: none;
+      position: relative;
       flex: 1 1 auto;
       min-height: 0;
       align-items: stretch;
       justify-content: stretch;
       padding: 0;
       background: #000;
+      overflow: hidden;
     }
     #display-panel.visible {
       display: flex;
+    }
+    #display-panel.osa-nsh-active #display-canvas {
+      display: none;
     }
     #display-canvas {
       display: block;
@@ -308,6 +314,7 @@
   <button id="display-fullscreen-exit" type="button" title="退出桌面全屏 (Esc)">退出全屏</button>
   <script src="./config.js"></script>
   <script src="./runtime.js"></script>
+  <script src="./nsh_host.js"></script>
   <script>
     (function () {
       "use strict";
@@ -332,6 +339,38 @@
       var webFullscreenFallback = false;
       var pointerDown = false;
       var lastPointerMove = 0;
+      var nshDesktop = null;
+      var nshStarting = false;
+
+      function ensureNshDesktop() {
+        if (!config.nsh_desktop || nshDesktop || nshStarting) return;
+        if (!window.OsaNshDesktop || typeof window.OsaNshDesktop.create !== "function") return;
+        nshStarting = true;
+        window.OsaNshDesktop.create({
+          panel: displayPanel,
+          shell: true,
+          onLog: function () {
+            if (window.console && console.log) console.log.apply(console, arguments);
+          }
+        }).then(function (ctrl) {
+          nshDesktop = ctrl;
+        }).catch(function (err) {
+          if (window.console && console.warn) console.warn("[nsh] desktop shell start failed:", err);
+          return window.OsaNshDesktop.create({
+            panel: displayPanel,
+            shell: false,
+            onLog: function () {
+              if (window.console && console.log) console.log.apply(console, arguments);
+            }
+          }).then(function (ctrl) {
+            nshDesktop = ctrl;
+          }).catch(function (err2) {
+            if (window.console && console.warn) console.warn("[nsh] app host start failed:", err2);
+          });
+        }).then(function () {
+          nshStarting = false;
+        });
+      }
 
       function canvasPoint(event) {
         var rect = displayCanvas.getBoundingClientRect();
@@ -400,6 +439,7 @@
         displayCtx.putImageData(image, 0, 0);
         displayPanel.classList.add("visible");
         osWindow.classList.add("has-display");
+        ensureNshDesktop();
       }
       if (terminalToggle) {
         terminalToggle.addEventListener("click", function () {
@@ -536,7 +576,12 @@
       var session = OsaWasmRuntime.createSession(config, {
         readFile: readFile,
         onOutput: append,
-        onDisplay: drawDisplay
+        onDisplay: drawDisplay,
+        onLaunchApp: function (appId) {
+          if (!nshDesktop || typeof nshDesktop.openApp !== "function") return 0;
+          nshDesktop.openApp(appId);
+          return 1;
+        }
       });
       installDisplayInput();
 

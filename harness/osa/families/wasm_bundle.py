@@ -1069,6 +1069,40 @@ def build(
         if not source.is_file():
             return finish_error(f"web runtime asset missing: {source}")
         shutil.copy2(source, web_dir / filename)
+    for filename in ("nsh_host.js",):
+        source = runtime_dir / filename
+        if source.is_file():
+            shutil.copy2(source, web_dir / filename)
+    nsh_runtime_src = runtime_dir / "nsh"
+    if build_cfg.get("nsh_desktop") and nsh_runtime_src.is_dir():
+        nsh_runtime_dst = web_dir / "nsh"
+        if nsh_runtime_dst.exists():
+            shutil.rmtree(nsh_runtime_dst)
+        shutil.copytree(nsh_runtime_src, nsh_runtime_dst)
+        nsh_assets = nsh_runtime_dst / "assets"
+        nsh_assets.mkdir(parents=True, exist_ok=True)
+        staged_user_files: list[str] = []
+        for entry in build_cfg.get("user_files") or []:
+            if not isinstance(entry, dict):
+                continue
+            raw_path = str(entry.get("path") or "").replace("\\", "/").strip("/")
+            if not raw_path or "/" in raw_path:
+                continue
+            if entry.get("source") is not None:
+                source = Path(str(entry["source"]))
+                if not source.is_absolute():
+                    source = root / source
+                data = source.read_bytes()
+            elif entry.get("text") is not None:
+                data = str(entry["text"]).encode("utf-8")
+            else:
+                continue
+            (nsh_assets / raw_path).write_bytes(data)
+            staged_user_files.append(raw_path)
+        (nsh_assets / "user_files.json").write_text(
+            json.dumps(staged_user_files, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
     index_path = web_dir / "index.html"
     index_text = index_path.read_text(encoding="utf-8")
     index_path.write_text(
@@ -1101,6 +1135,7 @@ def build(
         "boot_script": boot_script,
         "expect": expect,
         "apps": app_entries,
+        "nsh_desktop": bool(build_cfg.get("nsh_desktop")),
     }
     config_json = json.dumps(bundle_config, indent=2, ensure_ascii=False)
     (web_dir / "bundle.json").write_text(config_json + "\n", encoding="utf-8")
