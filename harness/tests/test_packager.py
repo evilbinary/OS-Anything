@@ -898,6 +898,110 @@ class PackagerTest(unittest.TestCase):
             self.assertEqual(only["packages"][0]["name"], "demo")
             self.assertEqual(len(only["packages"][0]["binaries"]), 1)
 
+    def test_web_binary_package_and_hub_index(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            repo = tmp / "repo"
+            profile_dir = repo / "profiles" / "demo-web"
+            profile_dir.mkdir(parents=True)
+            system_yml = (
+                "apiVersion: osa/v0\n"
+                "kind: System\n"
+                "metadata:\n"
+                "  name: demo-web\n"
+                "  version: 0.1.0\n"
+                "  description: web demo\n"
+                "  author: test\n"
+                "  license: Apache-2.0\n"
+                "family: wasm@0.1\n"
+                "target: host\n"
+                "toolchain: native\n"
+                "verify:\n"
+                "  kind: sim\n"
+                "  expect:\n"
+                "    - '[web] ok'\n"
+            )
+            profile = profile_dir / "system.yml"
+            profile.write_text(system_yml, encoding="utf-8")
+            self.assertEqual(
+                packager.default_binary_output_path(repo, profile).name,
+                "demo-web-0.1.0-host-wasm32-bin.tar.gz",
+            )
+            web_dir = tmp / "out" / "web"
+            (web_dir / "apps").mkdir(parents=True)
+            (web_dir / "index.html").write_text("<html>web</html>", encoding="utf-8")
+            (web_dir / "runtime.js").write_text("// runtime", encoding="utf-8")
+            (web_dir / "config.js").write_text("// config", encoding="utf-8")
+            (web_dir / "bundle.json").write_text("{}", encoding="utf-8")
+            (web_dir / "run.cjs").write_text("// runner", encoding="utf-8")
+            (web_dir / "apps" / "musl-test.wasm").write_bytes(b"\0asm-web")
+            (web_dir / "verify.json").write_text("{}", encoding="utf-8")
+            (web_dir / "manifest.yml").write_text(
+                "apiVersion: osa/v0\n"
+                "kind: WasmBundle\n"
+                "system: demo-web\n"
+                "version: 0.1.0\n"
+                "target: host\n"
+                "arch: wasm32\n"
+                "family: wasm@0.1.0\n"
+                "toolchain: native@0.1.0\n"
+                "components:\n"
+                "  musl-test:\n"
+                "    binary: apps/musl-test.wasm\n"
+                "launcher:\n"
+                "  ok: true\n"
+                "  kind: wasm-web\n"
+                "  entry: index.html\n"
+                "  runner: run.cjs\n",
+                encoding="utf-8",
+            )
+            fake = {
+                "ok": True,
+                "data": {
+                    "plan": {
+                        "family": "wasm@0.1.0",
+                        "toolchain": "native@0.1.0",
+                        "platform": None,
+                    },
+                    "build": {"ok": True, "sim_dir": str(web_dir)},
+                },
+            }
+            archive = (
+                tmp
+                / "hub"
+                / "binaries"
+                / "demo-web-0.1.0-host-wasm32-bin.tar.gz"
+            )
+            with mock.patch.object(
+                packager.compose, "compose", return_value=fake
+            ):
+                packaged = packager.package_system(
+                    repo, profile, archive, binary=True
+                )
+            self.assertTrue(packaged["binary"])
+            self.assertEqual(packaged["artifact"], "web")
+            self.assertEqual(packaged["entrypoint"], "index.html")
+            self.assertEqual(packaged["arch"], "wasm32")
+            self.assertIn("index.html", packaged["files"])
+            self.assertIn("apps/musl-test.wasm", packaged["files"])
+            self.assertNotIn("verify.json", packaged["files"])
+            root_name = "demo-web-0.1.0-host-wasm32-bin"
+            with tarfile.open(archive, "r:gz") as tar:
+                names = tar.getnames()
+                binary_yml = tar.extractfile(f"{root_name}/binary.yml").read().decode("utf-8")
+            self.assertIn(f"{root_name}/index.html", names)
+            self.assertIn(f"{root_name}/apps/musl-test.wasm", names)
+            self.assertIn("artifact: web", binary_yml)
+            self.assertIn("entrypoint: index.html", binary_yml)
+
+            index = hub.build_index(tmp, hub_dir=tmp / "hub")
+            entry = index["packages"][0]
+            binary = entry["binaries"][0]
+            self.assertTrue(binary["checksum_ok"])
+            self.assertEqual(binary["artifact"], "web")
+            self.assertEqual(binary["entrypoint"], "index.html")
+            self.assertEqual(binary["arch"], "wasm32")
+
     def test_reproducible_archives_and_checksum(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             tmp = Path(raw)

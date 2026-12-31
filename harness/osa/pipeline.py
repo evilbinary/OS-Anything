@@ -132,6 +132,84 @@ def _verify_artifact(kind: str, path: Path) -> dict:
     return image_verifier.verify_image(path)
 
 
+def _run_wasm_web_interactive(
+    root: Path,
+    name: str,
+    version: str,
+    system_path: Path,
+    target: str,
+    web_dir: Path,
+    checks: list[dict],
+    stages: dict,
+    progress: Callable[[str], None] | None,
+) -> dict:
+    import functools
+    import http.server
+    import os
+    import socketserver
+    import webbrowser
+
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, format: str, *args) -> None:
+            return
+
+    handler = functools.partial(Handler, directory=str(web_dir))
+    port = int(os.environ.get("OSA_WEB_PORT") or "0")
+    try:
+        httpd = socketserver.ThreadingTCPServer(("127.0.0.1", port), handler)
+    except OSError as exc:
+        message = f"cannot start web preview server: {exc}"
+        checks.append({"id": "interactive", "ok": False, "message": message})
+        return _result(
+            name,
+            system_path,
+            target,
+            checks,
+            stages,
+            {
+                "code": "OA_RUN_FAILED",
+                "message": message,
+                "fix": "set OSA_WEB_PORT to a free port",
+            },
+        )
+    httpd.allow_reuse_address = True
+    url = f"http://127.0.0.1:{httpd.server_address[1]}/index.html"
+    _notify(progress, f"[osa] 启动 Web 运行时：{url}（Ctrl+C 停止）")
+    if not os.environ.get("OSA_NO_BROWSER"):
+        try:
+            webbrowser.open(url)
+        except Exception:
+            pass
+    summary = f"web runtime served at {url}"
+    run_result = {
+        "ok": True,
+        "data": {
+            "summary": summary,
+            "url": url,
+            "web_dir": str(web_dir),
+            "entry": str(web_dir / "index.html"),
+        },
+        "error": None,
+    }
+    stages["interactive"] = run_result
+    checks.append(
+        {
+            "id": "interactive",
+            "ok": True,
+            "message": summary,
+            "artifact": str(web_dir),
+            "url": url,
+        }
+    )
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+    return _result(name, system_path, target, checks, stages, None)
+
+
 def run_profile(
     root: Path,
     system_path: Path,
@@ -284,6 +362,18 @@ def run_profile(
             manifest_path = path / "manifest.yml"
             manifest = util.load_yaml(manifest_path) if manifest_path.is_file() else {}
             launcher = manifest.get("launcher") or {}
+            if launcher.get("kind") == "wasm-web":
+                return _run_wasm_web_interactive(
+                    root,
+                    name,
+                    version,
+                    system_path,
+                    target,
+                    path,
+                    checks,
+                    stages,
+                    progress,
+                )
             binary_name = launcher.get("binary")
             if not binary_name:
                 entries = manifest.get("components") or {}

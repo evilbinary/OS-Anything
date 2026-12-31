@@ -45,9 +45,150 @@ def _export_sim_artifacts(
     return exported
 
 
+def _verify_wasm_bundle(
+    sim_dir: Path, manifest: dict, component: str | None = None
+) -> dict:
+    from .families import wasm_bundle
+
+    entries = manifest.get("components") or {}
+    if component and component not in entries and component not in ("web", "web-runtime"):
+        return util.fail(
+            "verify-system",
+            "OA_NOT_FOUND",
+            f"component not in manifest: {component}",
+            f"available: {', '.join(entries) or 'web'}",
+        )
+    root = util.repo_root(sim_dir)
+    profile_path = root / "profiles" / str(manifest.get("system") or "") / "system.yml"
+    expect = list(manifest.get("expect") or [])
+    if profile_path.is_file():
+        try:
+            profile_verify = util.load_yaml(profile_path).get("verify") or {}
+            profile_expect = [
+                str(item)
+                for item in (profile_verify.get("expect") or [])
+                if str(item)
+            ]
+            if profile_expect:
+                expect = profile_expect
+        except Exception:
+            pass
+    node = wasm_bundle._find_node()
+    if not node:
+        return util.fail(
+            "verify-system",
+            "OA_VERIFY_FAILED",
+            "node not found (required to verify wasm-bundle boot script)",
+            "install Node.js or set OSA_NODE",
+        )
+    runner = str((manifest.get("launcher") or {}).get("runner") or "run.cjs")
+    log_dir = sim_dir / "verify" / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_dir / "web-boot.log"
+    proc = subprocess.run(
+        [node, runner],
+        cwd=sim_dir,
+        env=builder.build_env(sim_dir),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+    )
+    output = proc.stdout or ""
+    stderr = proc.stderr or ""
+    combined_log = output + ("\n" + stderr if stderr else "")
+    log_path.write_text(combined_log.strip() + "\n", encoding="utf-8")
+    checks = [
+        {
+            "marker": marker,
+            "expect": marker in output,
+            "ok": marker in output,
+        }
+        for marker in expect
+    ]
+    missing = [item["marker"] for item in checks if not item["ok"]]
+    ok = proc.returncode == 0 and not missing
+    if proc.returncode != 0:
+        checks.append(
+            {
+                "marker": "exit",
+                "actual": proc.returncode,
+                "expect": "== 0",
+                "ok": False,
+            }
+        )
+    suite_ok = ok
+    results = {
+        "web": {
+            "component": "wasm-web",
+            "ok": suite_ok,
+            "suites": [
+                {
+                    "id": "boot-script",
+                    "ok": suite_ok,
+                    "metrics": {
+                        "expect": len(expect),
+                        "matched": len(expect) - len(missing),
+                    },
+                    "evidence": ["verify/logs/web-boot.log"],
+                    "concepts": [],
+                    "checks": checks,
+                    "runs": [{"seed": 1, "ok": suite_ok, "checks": checks}],
+                }
+            ],
+        }
+    }
+    doc = {
+        "apiVersion": "osa/v0",
+        "kind": "SystemVerify",
+        "system": manifest.get("system"),
+        "version": manifest.get("version"),
+        "target": manifest.get("target"),
+        "ok": ok,
+        "components": results,
+        "artifacts": [],
+    }
+    verify_path = sim_dir / "verify.json"
+    util.save_yaml(verify_path, doc)
+    summary = (
+        f"verify-system: {1 if ok else 0}/1 components, "
+        f"{1 if ok else 0}/1 suites"
+    )
+    data = {
+        "summary": summary,
+        "ok": ok,
+        "components": results,
+        "artifacts": [],
+        "verify_path": str(verify_path),
+        "log": str(log_path),
+        "missing": missing,
+        "expect": expect,
+        "output": output,
+        "stderr": stderr,
+    }
+    if ok:
+        return util.envelope(True, "verify-system", data=data, next=None)
+    return util.envelope(
+        False,
+        "verify-system",
+        data=data,
+        error={
+            "code": "OA_VERIFY_FAILED",
+            "message": "wasm bundle verification failed"
+            + (f": missing {', '.join(missing)}" if missing else ""),
+            "fix": f"inspect {log_path} or run `node {runner}` in {sim_dir}",
+        },
+        next=None,
+    )
+
+
 def verify_system(sim_path: Path, component: str | None = None) -> dict:
     sim_dir = system_runner._resolve_sim(Path(sim_path))
     manifest = util.load_yaml(sim_dir / "manifest.yml")
+    launcher_kind = str((manifest.get("launcher") or {}).get("kind") or "")
+    if manifest.get("kind") == "WasmBundle" or launcher_kind == "wasm-web":
+        return _verify_wasm_bundle(sim_dir, manifest, component)
     root = util.repo_root(sim_dir)
     profile_verify: dict = {}
     profile_path = root / "profiles" / str(manifest.get("system") or "") / "system.yml"

@@ -577,6 +577,9 @@ def _system_arch(root: Path, system: dict, plan: dict | None = None) -> str:
     arch = str(platform_obj.get("arch") or "").strip()
     if arch:
         return arch
+    family_ref = str(system.get("family") or "")
+    if family_ref.split("@", 1)[0] == "wasm":
+        return "wasm32"
     machine = platform.machine().lower()
     return {
         "amd64": "x86_64",
@@ -684,7 +687,15 @@ def _copy_binary_artifact(
             shutil.copy2(manifest_src, bundle_root / "manifest.yml")
             copied.append("manifest.yml")
     entrypoint = ""
-    if artifact_kind == "sim":
+    if artifact_kind == "web":
+        launcher = manifest.get("launcher") or {}
+        entrypoint = str(
+            launcher.get("entry")
+            or launcher.get("path")
+            or manifest.get("entrypoint")
+            or "index.html"
+        )
+    elif artifact_kind == "sim":
         launcher = manifest.get("launcher") or {}
         entrypoint = str(launcher.get("binary") or launcher.get("path") or "")
         if not entrypoint:
@@ -876,11 +887,11 @@ def _package_system_binary(
     if not isinstance(build, dict) or not build.get("ok"):
         raise RuntimeError("cannot build binary package: build failed")
     if build.get("image_dir"):
-        artifact_kind = "image"
         artifact_dir = Path(str(build["image_dir"])).resolve()
+        artifact_kind = "image"
     elif build.get("sim_dir"):
-        artifact_kind = "sim"
         artifact_dir = Path(str(build["sim_dir"])).resolve()
+        artifact_kind = "sim"
     else:
         raise RuntimeError("build produced no image or sim artifact")
     if not artifact_dir.is_dir():
@@ -890,6 +901,12 @@ def _package_system_binary(
     artifact_manifest = (
         util.load_yaml(manifest_path) if manifest_path.is_file() else {}
     )
+    launcher = artifact_manifest.get("launcher") or {}
+    if (
+        artifact_manifest.get("kind") == "WasmBundle"
+        or launcher.get("kind") == "wasm-web"
+    ):
+        artifact_kind = "web"
     family_id = str(plan.get("family") or system.get("family") or "").split("@", 1)[0]
     toolchain_id = str(
         plan.get("toolchain") or system.get("toolchain") or ""
@@ -953,6 +970,12 @@ def _package_system_binary(
         if artifact_kind == "sim":
             run_hint = (
                 f"{entrypoint} --interactive" if entrypoint else "./sim --interactive"
+            )
+        elif artifact_kind == "web":
+            runner = str(launcher.get("runner") or "run.cjs")
+            run_hint = (
+                f"serve this directory over HTTP and open {entrypoint or 'index.html'}"
+                f" (CLI verify: node {runner})"
             )
         else:
             run_hint = entrypoint or "manifest.yml"

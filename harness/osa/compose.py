@@ -126,7 +126,12 @@ def _split_ref(ref: str):
     return name, version
 
 
-def _check_test_policy(root: Path, system: dict, plan_components: dict) -> dict | None:
+def _check_test_policy(
+    root: Path,
+    system: dict,
+    plan_components: dict,
+    family_kind: str | None = None,
+) -> dict | None:
     verify = system.get("verify") or {}
     kind = verify.get("kind")
     if kind not in ("sim", "image"):
@@ -156,6 +161,8 @@ def _check_test_policy(root: Path, system: dict, plan_components: dict) -> dict 
             teachable += 1
 
     if kind == "sim" and teachable == 0:
+        if family_kind == "wasm-bundle" and verify.get("expect"):
+            return None
         return util.fail(
             "compose",
             "OA_TEST_REQUIRED",
@@ -416,7 +423,9 @@ def compose(
         }
     )
 
-    test_error = _check_test_policy(root, system, plan_components)
+    test_error = _check_test_policy(
+        root, system, plan_components, family_kind=kind
+    )
     if test_error is not None:
         return test_error
 
