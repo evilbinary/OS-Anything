@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OS-Anything · musl-sim web</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0f14;
+      --panel: #111821;
+      --panel-2: #0e141c;
+      --border: #243244;
+      --text: #d7e3f4;
+      --muted: #7d8da3;
+      --accent: #58d68d;
+      --accent-dim: #2f6f4b;
+      --error: #f1948a;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      background: radial-gradient(1200px 700px at 20% -10%, #162231 0%, var(--bg) 55%);
+      color: var(--text);
+      font-family: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 22px;
+    }
+    .os-window {
+      width: min(1080px, 100%);
+      height: min(720px, calc(100vh - 44px));
+      min-height: 360px;
+      display: flex;
+      flex-direction: column;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    header.top-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      background: var(--panel-2);
+      border-bottom: 1px solid var(--border);
+      user-select: none;
+    }
+    .dots { display: inline-flex; gap: 6px; }
+    .dots span { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+    .dots span:nth-child(1) { background: #ec6a5e; }
+    .dots span:nth-child(2) { background: #f4bf4f; }
+    .dots span:nth-child(3) { background: #61c554; }
+    .title {
+      flex: 1;
+      text-align: center;
+      font-size: 13px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .badges { display: inline-flex; align-items: center; gap: 8px; font-size: 11px; }
+    .chip {
+      padding: 2px 8px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      color: var(--muted);
+    }
+    .chip.ok { color: var(--accent); border-color: var(--accent-dim); }
+    .chip.failed { color: var(--error); border-color: #703b37; }
+    section#terminal {
+      flex: 1;
+      overflow: auto;
+      padding: 14px 16px;
+      background: linear-gradient(180deg, rgba(17, 24, 33, 0.65), rgba(11, 15, 20, 0.35));
+    }
+    pre#screen {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 13px;
+      line-height: 1.55;
+      font-family: inherit;
+    }
+    footer.hint {
+      padding: 6px 14px 8px;
+      font-size: 11px;
+      color: var(--muted);
+      background: var(--panel-2);
+    }
+  </style>
+</head>
+<body>
+  <main class="os-window">
+    <header class="top-bar">
+      <span class="dots" aria-hidden="true"><span></span><span></span><span></span></span>
+      <span class="title" id="title">OS-Anything · wasm-bundle</span>
+      <span class="badges">
+        <span class="chip">wasm32</span>
+        <span class="chip" id="status">booting</span>
+      </span>
+    </header>
+    <section id="terminal" aria-label="OS-Anything terminal">
+      <pre id="screen"></pre>
+    </section>
+    <footer class="hint">单一 wasm 系统模块：复用 kernel-posix/process/posix/vfs 与 musl 1.2.5，低层替换为 *-wasm；boot script 由系统内 sh 从 OAFS2 镜像读取执行，浏览器 ping 使用 lwIP loopback 127.0.0.1。</footer>
+  </main>
+  <script src="./config.js"></script>
+  <script src="./runtime.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      var config = globalThis.OSA_WEB_CONFIG || {};
+      var screen = document.getElementById("screen");
+      var terminal = document.getElementById("terminal");
+      var status = document.getElementById("status");
+      var title = document.getElementById("title");
+
+      function append(text) {
+        if (!text) return;
+        screen.textContent += text;
+        terminal.scrollTop = terminal.scrollHeight;
+      }
+      function setStatus(text, cls) {
+        status.textContent = text;
+        status.className = "chip" + (cls ? " " + cls : "");
+      }
+      function readFile(rel) {
+        return fetch(new URL(rel, document.baseURI)).then(function (res) {
+          if (!res.ok) throw new Error("fetch " + rel + " failed: " + res.status);
+          return res.arrayBuffer();
+        });
+      }
+
+      title.textContent =
+        (config.name || "OS-Anything") + " " + (config.version || "") + " · wasm32 web runtime";
+
+      var session = OsaWasmRuntime.createSession(config, {
+        readFile: readFile,
+        onOutput: append
+      });
+
+      async function boot() {
+        setStatus("booting", "");
+        try {
+          var res = await session.runBoot();
+          setStatus(res.ok ? "ready" : "failed", res.ok ? "ok" : "failed");
+          if (!res.ok) append("\n[web] system boot failed\n");
+        } catch (err) {
+          setStatus("error", "failed");
+          append("\n[web] " + (err && err.message ? err.message : String(err)) + "\n");
+        }
+      }
+
+      boot();
+    })();
+  </script>
+</body>
+</html>

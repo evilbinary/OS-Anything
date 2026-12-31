@@ -1,0 +1,102 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2026-12-31
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: musl-sim-web
+  version: 0.1.0
+  channel: edge
+  description: "musl-sim 的 WebAssembly/浏览器版本：完整复用 kernel-posix/process/posix/vfs/syscall/usercopy/libuser wasm 后端与 runtime-c，仅把低层 *-sim 组件替换为 *-wasm，并把真实 musl 1.2.5、sh、musl-test 与 ping-musl（内含 lwIP 2.2.1）链接成单一 wasm 系统模块；浏览器或 Node 实例化同一模块并执行镜像内同一份 boot script，校验与 musl-sim 相同的 musl-test/ping-musl 输出；浏览器无原始宿主网卡，ping 使用 lwIP 自身 loopback netif 验证 127.0.0.1。"
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+
+family: wasm@0.1
+target: host
+toolchain: native
+
+verify:
+  kind: sim
+  expect:
+    - "[musl-test] snprintf"
+    - "[musl-test] string len=11 cmp=-1 find=musl"
+    - "[musl-test] memmove=ababcd memcmp=0"
+    - "[musl-test] qsort=1,2,3,4,5"
+    - "[musl-test] strtol=-42 end=! atoi=123"
+    - "[musl-test] malloc=malloc z=0"
+    - "[musl-test] ctype M u 1 1"
+    - "[musl-test] done"
+    - "[ping-musl] local "
+    - "[ping-musl] 40 bytes from 127.0.0.1: icmp_seq=1"
+    - "[ping-musl] 1 packets transmitted, 1 received, 0% packet loss"
+    - "[ping-musl] done"
+
+assembly:
+  domains:
+    host:
+      kind: host
+      entry: boot
+    sh:
+      kind: process
+      entry: sh
+    musl-test:
+      kind: process
+      entry: musl-test
+    ping-musl:
+      kind: process
+      entry: ping-musl
+  instances:
+    boot: { component: boot-wasm@0.1.0, domain: host }
+    loader: { component: loader-wasm@0.1.0, domain: host }
+    kernel: { component: kernel-posix@0.1.0, domain: host }
+    cpu: { component: cpu-wasm@0.1.0, domain: host }
+    serial: { component: serial-wasm@0.1.0, domain: host }
+    exception: { component: exception-wasm@0.1.0, domain: host }
+    context: { component: context-wasm@0.1.0, domain: host }
+    pmm: { component: pmm-wasm@0.1.0, domain: host }
+    aspace: { component: aspace-wasm@0.1.0, domain: host }
+    mmu: { component: mmu-wasm@0.1.0, domain: host }
+    intc: { component: intc-wasm@0.1.0, domain: host }
+    smp: { component: smp-wasm@0.1.0, domain: host }
+    timer: { component: timer-wasm@0.1.0, domain: host }
+    usercopy: { component: usercopy@0.1.0, domain: host }
+    irq: { component: irq@0.1.0, domain: host }
+    cap: { component: cap@0.1.0, domain: host }
+    syscall: { component: syscall@0.1.0, domain: host }
+    process: { component: process@0.1.0, domain: host }
+    sched: { component: sched@0.1.0, domain: host }
+    posix-core: { component: posix-core@0.1.0, domain: host }
+    posix-fs: { component: posix-fs@0.1.0, domain: host }
+    posix-pipe: { component: posix-pipe@0.1.0, domain: host }
+    posix-mmap: { component: posix-mmap@0.1.0, domain: host }
+    posix-signal: { component: posix-signal@0.1.0, domain: host }
+    posix-proc: { component: posix-proc@0.1.0, domain: host }
+    posix-net: { component: posix-net@0.1.0, domain: host }
+    posix: { component: syscall-posix@0.1.0, domain: host }
+    vfs: { component: services/vfs@0.1.0, domain: host }
+    oafs: { component: oafs@0.1.0, domain: host }
+    fat32: { component: fat32@0.1.0, domain: host }
+    ext2: { component: ext2@0.1.0, domain: host }
+    block: { component: block-wasm@0.1.0, domain: host }
+    net: { component: net-wasm@0.1.0, domain: host }
+    runtime-core: { component: runtime-core@0.1.0, domain: host }
+    iface: { component: iface@0.1.0, domain: host }
+    runtime-kernel: { component: runtime-kernel@0.1.0, domain: host }
+    sh: { component: sh@0.1.0, domain: sh, config: { embed: true } }
+    musl-test: { component: musl-test@0.1.0, domain: musl-test }
+    ping-musl: { component: ping-musl@0.1.0, domain: ping-musl }
+    lwip: { component: lwip@2.2.1, domain: ping-musl }
+
+policy:
+  network: allow
+  files: []
+
+build:
+  user_backend: wasm
+  user_libs: [musl]
+  boot_script: |
+    musl-test
+    ping-musl -c 1 127.0.0.1
+    poweroff

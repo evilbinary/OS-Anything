@@ -7,8 +7,8 @@ apiVersion: osa/v0
 kind: SystemFamily
 id: wasm
 version: 0.1.0
-status: planned
-description: "以 WebAssembly/WASI 为应用边界的 wasm family。"
+status: experimental
+description: "以 WebAssembly 为应用边界的 wasm family：wasm-bundle 当前将真实 musl + libuser/backend/wasm 应用编译为浏览器/Node 可运行的 web bundle（musl-sim-web）。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
