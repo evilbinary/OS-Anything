@@ -86,31 +86,28 @@
       line-height: 1.55;
       font-family: inherit;
     }
-    form#input-bar {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 8px 14px;
-      background: var(--panel-2);
-      border-top: 1px solid var(--border);
+    #output {
+      white-space: pre-wrap;
     }
-    form#input-bar input {
-      flex: 1;
-      min-width: 0;
-      padding: 7px 10px;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      background: #0a1017;
-      color: var(--text);
-      font: inherit;
-      font-size: 13px;
+    #command {
+      display: inline-block;
+      box-sizing: border-box;
+      width: 1ch;
+      min-width: 1ch;
+      height: 1.55em;
+      margin: 0;
+      padding: 0;
+      border: 0;
       outline: none;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      line-height: 1.55;
+      vertical-align: top;
+      caret-color: var(--accent);
     }
-    form#input-bar input:focus {
-      border-color: var(--accent-dim);
-    }
-    form#input-bar input:disabled {
-      opacity: 0.55;
+    #command:disabled {
+      display: none;
     }
     footer.hint {
       padding: 6px 14px 8px;
@@ -131,12 +128,9 @@
       </span>
     </header>
     <section id="terminal" aria-label="OS-Anything terminal">
-      <pre id="screen"></pre>
+      <pre id="screen"><span id="output"></span><input id="command" type="text"
+        spellcheck="false" autocomplete="off" aria-label="命令输入" disabled></pre>
     </section>
-    <form id="input-bar" autocomplete="off">
-      <input id="command" type="text" spellcheck="false" autocomplete="off"
-             placeholder="输入命令后回车（如 musl-test、ping-musl -c 1 127.0.0.1、poweroff）" disabled>
-    </form>
     <footer class="hint">单一 wasm 系统模块：复用 kernel-posix/process/posix/vfs 与 musl 1.2.5，低层替换为 *-wasm；boot script 由系统内 sh 从 OAFS2 镜像读取执行，结束后进入交互 shell（oa&gt;）。</footer>
   </main>
   <script src="./config.js"></script>
@@ -145,17 +139,19 @@
     (function () {
       "use strict";
       var config = globalThis.OSA_WEB_CONFIG || {};
-      var screen = document.getElementById("screen");
+      var output = document.getElementById("output");
       var terminal = document.getElementById("terminal");
       var status = document.getElementById("status");
       var title = document.getElementById("title");
-      var form = document.getElementById("input-bar");
       var input = document.getElementById("command");
 
       function append(text) {
         if (!text) return;
-        screen.textContent += text;
+        output.textContent += text;
         terminal.scrollTop = terminal.scrollHeight;
+      }
+      function resizeInput() {
+        input.style.width = Math.max(1, input.value.length + 1) + "ch";
       }
       function setStatus(text, cls) {
         status.textContent = text;
@@ -198,21 +194,29 @@
         }
       }
 
-      form.addEventListener("submit", function (event) {
+      input.addEventListener("input", resizeInput);
+      input.addEventListener("keydown", function (event) {
+        if (event.key !== "Enter" || event.isComposing) return;
         event.preventDefault();
         if (input.disabled) return;
         var line = input.value;
         input.value = "";
+        resizeInput();
         var res = session.sendLine(line);
         if (!res.ok) {
           append("\n[web] " + (res.error || "command failed") + "\n");
+          input.focus();
           return;
         }
         if (!res.waiting) {
           input.disabled = true;
           setStatus("stopped", "");
+          return;
         }
         input.focus();
+      });
+      terminal.addEventListener("click", function () {
+        if (!input.disabled) input.focus();
       });
 
       boot();

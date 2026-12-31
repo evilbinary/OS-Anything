@@ -73,7 +73,7 @@ def _verify_wasm_bundle(
                 expect = profile_expect
         except Exception:
             pass
-    node = wasm_bundle._find_node()
+    node = wasm_bundle._find_node(root)
     if not node:
         return util.fail(
             "verify-system",
@@ -86,7 +86,7 @@ def _verify_wasm_bundle(
     log_dir.mkdir(parents=True, exist_ok=True)
     log_path = log_dir / "web-boot.log"
     proc = subprocess.run(
-        [node, runner],
+        [*wasm_bundle._node_command(node), runner],
         cwd=sim_dir,
         env=builder.build_env(sim_dir),
         capture_output=True,

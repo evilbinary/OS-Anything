@@ -35,7 +35,7 @@ def _exe(name: str) -> str:
     return name + (".exe" if os.name == "nt" else "")
 
 
-def _find_node() -> str | None:
+def _find_node(root: Path | None = None) -> str | None:
     env = os.environ
     explicit = env.get("OSA_NODE")
     if explicit:
@@ -45,6 +45,15 @@ def _find_node() -> str | None:
         found = shutil.which(explicit)
         if found:
             return found
+    if root is not None:
+        for base in _emscripten_root_candidates(root):
+            node_root = base / "node"
+            if not node_root.is_dir():
+                continue
+            for version_dir in sorted(node_root.iterdir(), reverse=True):
+                candidate = version_dir / "bin" / _exe("node")
+                if candidate.is_file():
+                    return str(candidate)
     for name in ("node", "node.exe"):
         found = shutil.which(name)
         if found:
@@ -54,6 +63,22 @@ def _find_node() -> str | None:
         if candidate.is_file():
             return str(candidate)
     return None
+
+
+def _node_command(node: str) -> list[str]:
+    """Return the Node command line, enabling legacy wasm EH if required."""
+    try:
+        probe = subprocess.run(
+            [node, "--experimental-wasm-eh", "-e", ""],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+        )
+        if probe.returncode == 0:
+            return [node, "--experimental-wasm-eh"]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return [node]
 
 
 def _emscripten_root_candidates(root: Path) -> list[Path]:
@@ -106,17 +131,20 @@ def _find_eh_libs(root: Path, upstream: Path | None) -> list[str]:
         if clang_lib.is_dir():
             for ver in sorted(clang_lib.iterdir()):
                 dirs.append(ver / "lib" / "wasm32-emscripten")
+    # Legacy EH encodes try/catch/throw in the format supported by current
+    # browsers; the *-wasmexcept libraries use exnref opcodes that require
+    # special runtime flags.
     for directory in dirs:
-        abi = directory / "libc++abi-wasmexcept.a"
-        unwind = directory / "libunwind-wasmexcept.a"
+        abi = directory / "libc++abi-legacyexcept.a"
+        unwind = directory / "libunwind-legacyexcept.a"
         if abi.is_file() and unwind.is_file():
             return [str(abi.resolve()), str(unwind.resolve())]
     for base in _emscripten_root_candidates(root):
         up = base / "upstream" if (base / "upstream").is_dir() else base
         if not up.is_dir():
             continue
-        for abi in up.rglob("libc++abi-wasmexcept.a"):
-            unwind = abi.parent / "libunwind-wasmexcept.a"
+        for abi in up.rglob("libc++abi-legacyexcept.a"):
+            unwind = abi.parent / "libunwind-legacyexcept.a"
             if unwind.is_file():
                 return [str(abi.resolve()), str(unwind.resolve())]
     return []
@@ -135,7 +163,9 @@ def _find_wasm_tools(root: Path) -> dict:
         return {
             "cc": str(cc_path.resolve()),
             "cxx": str((cxx if cxx.is_file() else cc_path).resolve()),
-            "ld": str(ld_path.resolve()),
+            # Keep the symlink name: wasm-ld is often a symlink to lld and
+            # lld selects its flavor from argv[0], so resolving it breaks.
+            "ld": os.path.abspath(str(ld_path)),
             "rt": rt if rt and Path(rt).is_file() else None,
             "eh_libs": _find_eh_libs(root, upstream),
         }
@@ -286,7 +316,7 @@ def _collect_component(
     if rel_sources is None:
         rel_sources = impl.get("sources") or []
     cxx_sources: list[str] = []
-    cxx_flags = ["-fwasm-exceptions"]
+    cxx_flags = ["-fwasm-exceptions", "-mllvm", "-wasm-use-legacy-eh"]
     for item in rel_sources:
         rel = str(item)
         if rel.lower().endswith((".cpp", ".cc", ".cxx")):
@@ -383,7 +413,7 @@ def build(
         tools = _find_wasm_tools(root)
     except Exception as exc:
         return finish_error(str(exc))
-    node = _find_node()
+    node = _find_node(root)
     if not node:
         return finish_error("node not found (required to verify wasm-bundle boot script)")
     cc = tools["cc"]
@@ -393,7 +423,7 @@ def build(
     eh_libs = tools.get("eh_libs") or []
     if not eh_libs:
         return finish_error(
-            "libc++abi-wasmexcept.a/libunwind-wasmexcept.a not found; "
+            "libc++abi-legacyexcept.a/libunwind-legacyexcept.a not found; "
             "cannot build the wasm exception-handling scheduler bridge"
         )
 
@@ -1061,7 +1091,7 @@ def build(
     # ------------------------------------------------------------------
     report(92, "运行 Web smoke")
     smoke_proc = subprocess.run(
-        [str(node), "run.cjs"],
+        [*_node_command(str(node)), "run.cjs"],
         cwd=web_dir,
         env=env,
         capture_output=True,
