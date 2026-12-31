@@ -206,6 +206,19 @@ void oa_virtual_fds_fork_abort(void) {
     }
 }
 
+void oa_virtual_fds_fork_child_post(void) {
+    if (!g_fds_ready) {
+        oa_fd_init_table();
+    }
+    for (int i = OA_FD_BACKEND_MAX; i < OA_FD_MAX; i++) {
+        oa_fd_t *f = &g_fds[i];
+        if (f->ops && f->ops != &oa_backend_fd_ops &&
+            f->ops->fork_child_post) {
+            f->ops->fork_child_post(f);
+        }
+    }
+}
+
 void oa_virtual_fds_close_all(void) {
     if (!g_fds_ready) {
         oa_fd_init_table();

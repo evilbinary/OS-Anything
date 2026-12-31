@@ -34,6 +34,7 @@ CFLAGS = [
     "-D_XOPEN_SOURCE=700",
     "-DPTHREAD_RWLOCK_PREFER_WRITER_NONRECURSIVE_NP=0",
     "-D__linux__=1",
+    "-Wno-incompatible-function-pointer-types",
 ]
 
 
@@ -189,7 +190,7 @@ def _generate() -> dict:
     entries = []
     wrappers = []
     for p, kind in runnable:
-        rel = p.relative_to(root)
+        rel = p.relative_to(root).as_posix()
         ident = _symbol(rel)
         macro = "test_main" if kind == "test_main" else "main"
         wrapper = GEN / "run" / (ident + ".c")
@@ -199,7 +200,7 @@ def _generate() -> dict:
         entries.append((str(rel), ident, tms))
     entries.sort()
     for p in buildonly:
-        rel = p.relative_to(root)
+        rel = p.relative_to(root).as_posix()
         wrapper = GEN / "buildonly" / (_symbol(rel) + ".c")
         _write(wrapper, f'#include "{p}"\n')
         wrappers.append(str(wrapper))

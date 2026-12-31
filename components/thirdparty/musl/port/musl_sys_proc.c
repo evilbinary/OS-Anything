@@ -446,7 +446,7 @@ static int musl_sched_extra_valid(const struct sched_param *param,
     }
     return 1;
 }
-#define OA_MUSL_TIMER_SLOTS 32
+#define OA_MUSL_TIMER_SLOTS 33
 static int g_musl_timer_clock[OA_MUSL_TIMER_SLOTS];
 static struct itimerval g_musl_itimer[3];
 static int g_musl_itimer_id[3];
@@ -520,6 +520,10 @@ static long musl_itimer_set(int which, const struct itimerval *in) {
             g_musl_itimer_interval[which] = ims;
             g_musl_itimer[which] = *in;
         } else {
+            (void)oa_syscall6(OA_SYS_TIMER_DELETE, id, 0, 0, 0, 0, 0);
+            if (id >= 1 && id < OA_MUSL_TIMER_SLOTS) {
+                g_musl_timer_clock[id] = 0;
+            }
             g_musl_itimer_id[which] = 0;
             g_musl_itimer_deadline[which] = 0;
             g_musl_itimer_interval[which] = 0;

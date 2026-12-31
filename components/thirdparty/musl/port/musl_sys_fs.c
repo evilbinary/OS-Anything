@@ -56,68 +56,6 @@ static int musl_mlock_range_check(unsigned long addr, unsigned long len) {
     return 0;
 }
 
-#define OA_MUSL_FLOCK_MAX 16
-typedef struct {
-    int used;
-    int pid;
-    int fd;
-    int type;
-    long long start;
-    long long len;
-} oa_musl_flock_t;
-
-static oa_musl_flock_t g_musl_locks[OA_MUSL_FLOCK_MAX];
-
-static int musl_flock_conflict(int pid, int fd, int type, long long start,
-                               long long len, oa_musl_flock_t *out) {
-    long long end = len == 0 ? 0x7fffffffffffffffLL : start + len;
-    for (int i = 0; i < OA_MUSL_FLOCK_MAX; i++) {
-        oa_musl_flock_t *l = &g_musl_locks[i];
-        if (!l->used || l->fd != fd || l->pid == pid ||
-            l->type == F_UNLCK) {
-            continue;
-        }
-        long long lend = l->len == 0 ? 0x7fffffffffffffffLL
-                                     : l->start + l->len;
-        if (start >= lend || end <= l->start) {
-            continue;
-        }
-        if (l->type == F_WRLCK || type == F_WRLCK) {
-            if (out) {
-                *out = *l;
-            }
-            return 1;
-        }
-    }
-    return 0;
-}
-
-static int musl_flock_apply(int pid, int fd, int type, long long start,
-                            long long len) {
-    for (int i = 0; i < OA_MUSL_FLOCK_MAX; i++) {
-        oa_musl_flock_t *l = &g_musl_locks[i];
-        if (l->used && l->pid == pid && l->fd == fd) {
-            l->used = 0;
-        }
-    }
-    if (type == F_UNLCK) {
-        return 0;
-    }
-    for (int i = 0; i < OA_MUSL_FLOCK_MAX; i++) {
-        oa_musl_flock_t *l = &g_musl_locks[i];
-        if (!l->used) {
-            l->used = 1;
-            l->pid = pid;
-            l->fd = fd;
-            l->type = type;
-            l->start = start;
-            l->len = len;
-            return 0;
-        }
-    }
-    return -ENOLCK;
-}
-
 static long stat_from_oa(struct stat *st, const oa_stat_t *oa) {
     if (!st || !oa) {
         return -EINVAL;
@@ -1041,26 +979,7 @@ long musl_sys_fs(long nr, long a0, long a1, long a2, long a3,
             return musl_fcntl_dup(fd, (int)arg, 1);
 #endif
 #ifdef F_GETLK
-        case F_GETLK: {
-            struct flock *fl = (struct flock *)(unsigned long)arg;
-            if (!fl) {
-                return -EFAULT;
-            }
-            long long start = (long long)fl->l_start;
-            long long len = (long long)fl->l_len;
-            oa_musl_flock_t hit;
-            if (musl_flock_conflict((int)oa_getpid(), fd, fl->l_type,
-                                    start, len, &hit)) {
-                fl->l_type = (short)hit.type;
-                fl->l_whence = SEEK_SET;
-                fl->l_start = (off_t)hit.start;
-                fl->l_len = (off_t)hit.len;
-                fl->l_pid = (pid_t)hit.pid;
-            } else {
-                fl->l_type = F_UNLCK;
-            }
-            return 0;
-        }
+        case F_GETLK:
 #endif
 #ifdef F_SETLK
         case F_SETLK:
@@ -1068,21 +987,7 @@ long musl_sys_fs(long nr, long a0, long a1, long a2, long a3,
 #ifdef F_SETLKW
         case F_SETLKW:
 #endif
-        {
-            struct flock *fl = (struct flock *)(unsigned long)arg;
-            if (!fl) {
-                return -EFAULT;
-            }
-            int cur_pid = (int)oa_getpid();
-            long long start = (long long)fl->l_start;
-            long long len = (long long)fl->l_len;
-            if (fl->l_type != F_UNLCK &&
-                musl_flock_conflict(cur_pid, fd, fl->l_type, start, len,
-                                    0)) {
-                return -EAGAIN;
-            }
-            return musl_flock_apply(cur_pid, fd, fl->l_type, start, len);
-        }
+            return -ENOSYS;
 #ifdef F_GETOWN
         case F_GETOWN:
             return 0;

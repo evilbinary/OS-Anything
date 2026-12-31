@@ -15,7 +15,7 @@
 #include "libuser.h"
 
 #define OA_SIG_THREAD_SLOTS 256
-#define OA_SIG_EVENT_MAX 64
+#define OA_SIG_EVENT_MAX 128
 
 typedef struct {
     int installed;
@@ -167,17 +167,21 @@ typedef struct {
     int sig;
     oa_siginfo_t *info;
     void *context;
+    int use_altstack;
+    int prev_on_altstack;
 } oa_sig_call_t;
 
 static void oa_sig_call_handler(void *arg) {
     oa_sig_call_t *call = (oa_sig_call_t *)arg;
-    call->st->on_altstack = 1;
+    if (call->use_altstack) {
+        call->st->on_altstack = 1;
+    }
     if (call->act->flags & OA_SA_SIGINFO && call->act->sigaction_fn) {
         call->act->sigaction_fn(call->sig, call->info, call->context);
     } else if (call->act->handler) {
         call->act->handler(call->sig);
     }
-    call->st->on_altstack = 0;
+    call->st->on_altstack = call->prev_on_altstack;
 }
 
 #if defined(__aarch64__)
@@ -265,14 +269,16 @@ static int oa_sig_deliver_one(oa_sig_tstate_t *st, int sig, int sender,
     for (unsigned long i = 0; i < sizeof(context); i++) {
         context[i] = 0;
     }
+    int use_alt = (act.flags & OA_SA_ONSTACK) && g_sig_altstack.ss_sp &&
+                  g_sig_altstack.ss_size && !st->on_altstack;
     oa_sig_call_t call;
     call.st = st;
     call.act = &act;
     call.sig = sig;
     call.info = &info;
     call.context = context;
-    int use_alt = (act.flags & OA_SA_ONSTACK) && g_sig_altstack.ss_sp &&
-                  g_sig_altstack.ss_size && !st->on_altstack;
+    call.use_altstack = use_alt;
+    call.prev_on_altstack = st->on_altstack;
     int saved_busy = st->busy;
     st->busy = 0;
     if (use_alt) {
@@ -401,6 +407,9 @@ static void oa_sig_fill_info(int sig, int sender, int code, long long value,
 static void oa_sig_fetch_remote_allowed(oa_sig_tstate_t *st,
                                         unsigned long allowed) {
     for (int i = 0; i < OA_SIGMAX; i++) {
+        if (st->qcount >= OA_SIG_EVENT_MAX) {
+            break;
+        }
         if (oa_sig_remote_take_info) {
             oa_siginfo_t info;
             unsigned char *raw = (unsigned char *)&info;

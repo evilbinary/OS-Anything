@@ -95,13 +95,58 @@ int pthread_rwlockattr_setkind_np(pthread_rwlockattr_t *attr, int kind) {
     return 0;
 }
 
+#define OA_ATTR_CEILING_SLOTS 32
+typedef struct {
+    const void *key;
+    int ceiling;
+} oa_attr_ceiling_entry_t;
+static oa_attr_ceiling_entry_t
+    g_attr_ceilings[OA_ATTR_CEILING_SLOTS];
+
+static int oa_attr_ceiling_get(const void *key, int *ceiling) {
+    if (!key || !ceiling) {
+        return -1;
+    }
+    for (int i = 0; i < OA_ATTR_CEILING_SLOTS; i++) {
+        if (g_attr_ceilings[i].key == key) {
+            *ceiling = g_attr_ceilings[i].ceiling;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+static void oa_attr_ceiling_set(const void *key, int ceiling) {
+    if (!key) {
+        return;
+    }
+    for (int i = 0; i < OA_ATTR_CEILING_SLOTS; i++) {
+        if (g_attr_ceilings[i].key == key) {
+            g_attr_ceilings[i].ceiling = ceiling;
+            return;
+        }
+    }
+    for (int i = 0; i < OA_ATTR_CEILING_SLOTS; i++) {
+        if (!g_attr_ceilings[i].key) {
+            g_attr_ceilings[i].key = key;
+            g_attr_ceilings[i].ceiling = ceiling;
+            return;
+        }
+    }
+    g_attr_ceilings[0].key = key;
+    g_attr_ceilings[0].ceiling = ceiling;
+}
+
 int pthread_mutexattr_getprioceiling(const pthread_mutexattr_t *attr,
                                      int *prioceiling) {
     if (!attr || !prioceiling) {
         return EINVAL;
     }
-    int c = (int)((attr->__attr >> 8) & 0xffU);
-    *prioceiling = c ? c : sched_get_priority_min(SCHED_FIFO);
+    int c = 0;
+    if (oa_attr_ceiling_get(attr, &c) != 0 || c <= 0) {
+        c = sched_get_priority_min(SCHED_FIFO);
+    }
+    *prioceiling = c;
     return 0;
 }
 
@@ -115,8 +160,7 @@ int pthread_mutexattr_setprioceiling(pthread_mutexattr_t *attr,
     if (prioceiling < minp || prioceiling > maxp) {
         return EINVAL;
     }
-    attr->__attr = (attr->__attr & ~(0xffU << 8)) |
-                   ((unsigned)prioceiling << 8);
+    oa_attr_ceiling_set(attr, prioceiling);
     return 0;
 }
 

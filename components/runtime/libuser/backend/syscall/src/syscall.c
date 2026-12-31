@@ -147,6 +147,7 @@ long oa_fork(void) {
         oa_virtual_fds_fork_abort();
     } else if (rc == 0) {
         oa_sig_fork_child(sig_parent);
+        oa_virtual_fds_fork_child_post();
     }
     return rc;
 }

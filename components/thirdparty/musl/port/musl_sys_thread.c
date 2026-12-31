@@ -21,7 +21,25 @@
 #include "libc.h"
 #include "libuser.h"
 #include "musl_internal.h"
+#include "pthread_impl.h"
 
+long __oa_musl_cancel_check(long nr) {
+    if (nr == SYS_close) {
+        return 0;
+    }
+    pthread_t self = __pthread_self();
+    if (!self || !self->cancel) {
+        return 0;
+    }
+    if (self->canceldisable == PTHREAD_CANCEL_ENABLE ||
+        self->cancelasync) {
+        return __cancel();
+    }
+    if (self->canceldisable == PTHREAD_CANCEL_MASKED) {
+        return -ECANCELED;
+    }
+    return 0;
+}
 
 long musl_sys_thread(long nr, long a0, long a1, long a2, long a3,
                      long a4, long a5) {

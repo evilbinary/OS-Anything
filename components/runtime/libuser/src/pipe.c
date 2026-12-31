@@ -15,6 +15,7 @@
 
 #define OA_PIPE_MAX 8
 #define OA_PIPE_ENDS 16
+#define OA_PIPE_PID_SLOTS 16
 #define OA_PIPE_BUF 1024
 #define OA_PIPE_EBADF 9
 #define OA_PIPE_EAGAIN 11
@@ -31,10 +32,17 @@ typedef struct {
 } oa_pipe_fd_t;
 
 typedef struct {
+    int pid;
+    int readers;
+    int writers;
+} oa_pipe_pid_ref_t;
+
+typedef struct {
     volatile int lock;
     volatile int used;
     volatile int readers;
     volatile int writers;
+    oa_pipe_pid_ref_t refs[OA_PIPE_PID_SLOTS];
     unsigned int head;
     unsigned int tail;
     unsigned int count;
@@ -79,6 +87,75 @@ static void oa_pipe_unlock(oa_pipe_t *p) {
     __atomic_store_n(&p->lock, 0, __ATOMIC_RELEASE);
 }
 
+static void oa_pipe_ref_add_locked(oa_pipe_t *p, int pid, int write_end) {
+    if (!p || pid <= 0) {
+        return;
+    }
+    for (int i = 0; i < OA_PIPE_PID_SLOTS; i++) {
+        if (p->refs[i].pid == pid) {
+            if (write_end) {
+                p->refs[i].writers++;
+            } else {
+                p->refs[i].readers++;
+            }
+            return;
+        }
+        if (p->refs[i].pid == 0) {
+            p->refs[i].pid = pid;
+            p->refs[i].readers = write_end ? 0 : 1;
+            p->refs[i].writers = write_end ? 1 : 0;
+            return;
+        }
+    }
+}
+
+static void oa_pipe_ref_sub_locked(oa_pipe_t *p, int pid, int write_end) {
+    if (!p || pid <= 0) {
+        return;
+    }
+    for (int i = 0; i < OA_PIPE_PID_SLOTS; i++) {
+        if (p->refs[i].pid != pid) {
+            continue;
+        }
+        if (write_end) {
+            if (p->refs[i].writers > 0) {
+                p->refs[i].writers--;
+            }
+        } else if (p->refs[i].readers > 0) {
+            p->refs[i].readers--;
+        }
+        if (p->refs[i].readers == 0 && p->refs[i].writers == 0) {
+            p->refs[i].pid = 0;
+        }
+        return;
+    }
+}
+
+static void oa_pipe_prune_locked(oa_pipe_t *p) {
+    if (!p) {
+        return;
+    }
+    for (int i = 0; i < OA_PIPE_PID_SLOTS; i++) {
+        int pid = p->refs[i].pid;
+        if (pid <= 0) {
+            continue;
+        }
+        if (oa_kill(pid, 0) == -3) {
+            p->readers -= p->refs[i].readers;
+            p->writers -= p->refs[i].writers;
+            if (p->readers < 0) {
+                p->readers = 0;
+            }
+            if (p->writers < 0) {
+                p->writers = 0;
+            }
+            p->refs[i].pid = 0;
+            p->refs[i].readers = 0;
+            p->refs[i].writers = 0;
+        }
+    }
+}
+
 static oa_pipe_fd_t *oa_pipe_end(oa_fd_t *f) {
     return f ? (oa_pipe_fd_t *)f->priv : 0;
 }
@@ -107,6 +184,7 @@ static long oa_pipe_read_impl(oa_fd_t *f, void *buf, unsigned long len) {
     }
     for (;;) {
         oa_pipe_lock(p);
+        oa_pipe_prune_locked(p);
         if (!p->used) {
             oa_pipe_unlock(p);
             return 0;
@@ -161,6 +239,7 @@ static long oa_pipe_write_impl(oa_fd_t *f, const void *buf, unsigned long len) {
     }
     for (;;) {
         oa_pipe_lock(p);
+        oa_pipe_prune_locked(p);
         if (!p->used || p->readers == 0) {
             oa_pipe_unlock(p);
             return -OA_PIPE_EPIPE;
@@ -203,6 +282,8 @@ static long oa_pipe_close_impl(oa_fd_t *f) {
         return 0;
     }
     oa_pipe_lock(p);
+    oa_pipe_prune_locked(p);
+    oa_pipe_ref_sub_locked(p, (int)oa_getpid(), entry->write_end);
     if (entry->write_end) {
         if (p->writers > 0) {
             p->writers--;
@@ -230,6 +311,7 @@ static int oa_pipe_poll_impl(oa_fd_t *f) {
     }
     int events = 0;
     oa_pipe_lock(p);
+    oa_pipe_prune_locked(p);
     if (entry->write_end) {
         if (p->readers == 0) {
             events |= OA_POLLERR;
@@ -291,6 +373,7 @@ static long oa_pipe_dup_end(oa_fd_t *f, int newfd) {
         } else {
             p->readers++;
         }
+        oa_pipe_ref_add_locked(p, (int)oa_getpid(), dst->write_end);
         oa_pipe_unlock(p);
     }
     int nfd = newfd < 0 ? oa_fd_alloc_virtual(&pipe_ops, dst)
@@ -298,6 +381,7 @@ static long oa_pipe_dup_end(oa_fd_t *f, int newfd) {
     if (nfd < 0) {
         if (p) {
             oa_pipe_lock(p);
+            oa_pipe_ref_sub_locked(p, (int)oa_getpid(), dst->write_end);
             if (dst->write_end) {
                 if (p->writers > 0) {
                     p->writers--;
@@ -352,6 +436,17 @@ static void oa_pipe_fork_abort(oa_fd_t *f) {
     oa_pipe_unlock(p);
 }
 
+static void oa_pipe_fork_child_post(oa_fd_t *f) {
+    oa_pipe_fd_t *entry = oa_pipe_end(f);
+    oa_pipe_t *p = oa_pipe_of(entry);
+    if (!entry || !entry->used || !p) {
+        return;
+    }
+    oa_pipe_lock(p);
+    oa_pipe_ref_add_locked(p, (int)oa_getpid(), entry->write_end);
+    oa_pipe_unlock(p);
+}
+
 static long oa_pipe_fsync(oa_fd_t *f) {
     (void)f;
     return -OA_PIPE_EINVAL;
@@ -369,6 +464,7 @@ static const oa_fd_ops_t pipe_ops = {
     .set_nonblock = oa_pipe_set_nonblock,
     .fork_child = oa_pipe_fork_child,
     .fork_abort = oa_pipe_fork_abort,
+    .fork_child_post = oa_pipe_fork_child_post,
 };
 
 long oa_pipe(int fds[2]) {
@@ -400,6 +496,13 @@ long oa_pipe(int fds[2]) {
     __atomic_store_n(&p->lock, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&p->readers, 1, __ATOMIC_RELAXED);
     __atomic_store_n(&p->writers, 1, __ATOMIC_RELAXED);
+    for (int i = 0; i < OA_PIPE_PID_SLOTS; i++) {
+        p->refs[i].pid = 0;
+        p->refs[i].readers = 0;
+        p->refs[i].writers = 0;
+    }
+    oa_pipe_ref_add_locked(p, (int)oa_getpid(), 0);
+    oa_pipe_ref_add_locked(p, (int)oa_getpid(), 1);
     p->head = 0;
     p->tail = 0;
     p->count = 0;

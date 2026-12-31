@@ -48,6 +48,8 @@ typedef struct {
     unsigned char data[OA_MQ_SLOT_SIZE];
 } oa_mq_msg_t;
 
+#define OA_MQ_REF_PIDS 8
+
 typedef struct {
     int used;
     int unlinked;
@@ -55,6 +57,8 @@ typedef struct {
     long maxmsg;
     long msgsize;
     int refs;
+    int ref_pids[OA_MQ_REF_PIDS];
+    int ref_counts[OA_MQ_REF_PIDS];
     int count;
     int notify_active;
     int notify_pid;
@@ -133,8 +137,11 @@ static void oa_mq_spin_unlock(volatile int *lock) {
     __atomic_store_n(lock, 0, __ATOMIC_RELEASE);
 }
 
+static void oa_mq_prune_state(oa_mq_state_t *state);
+
 static oa_mq_state_t *oa_mq_state(void) {
     if (g_oa_mq_state) {
+        oa_mq_prune_state(g_oa_mq_state);
         return g_oa_mq_state;
     }
     long fd = oa_open(OA_MQ_STATE_PATH, OA_O_CREAT | OA_O_RDWR, 0600);
@@ -162,29 +169,88 @@ static oa_mq_state_t *oa_mq_state(void) {
             state = &g_oa_mq_local;
         }
     }
-    int pgid = (int)oa_getpgid(0);
-    if (pgid <= 0) {
-        pgid = (int)oa_getpid();
-    }
-    for (;;) {
-        if (__atomic_load_n(&state->magic, __ATOMIC_ACQUIRE) == OA_MQ_MAGIC &&
-            __atomic_load_n(&state->owner_pgid, __ATOMIC_ACQUIRE) == pgid) {
-            break;
-        }
+    if (__atomic_load_n(&state->magic, __ATOMIC_ACQUIRE) != OA_MQ_MAGIC) {
         oa_mq_spin_lock(&state->init_lock);
-        if (__atomic_load_n(&state->magic, __ATOMIC_ACQUIRE) != OA_MQ_MAGIC ||
-            __atomic_load_n(&state->owner_pgid, __ATOMIC_ACQUIRE) != pgid) {
+        if (__atomic_load_n(&state->magic, __ATOMIC_ACQUIRE) != OA_MQ_MAGIC) {
             unsigned long off = sizeof(state->init_lock);
             oa_mq_zero((unsigned char *)state + off,
                        sizeof(*state) - off);
-            __atomic_store_n(&state->owner_pgid, pgid, __ATOMIC_RELEASE);
             __atomic_store_n(&state->magic, OA_MQ_MAGIC, __ATOMIC_RELEASE);
         }
         oa_mq_spin_unlock(&state->init_lock);
-        break;
     }
     g_oa_mq_state = state;
+    oa_mq_prune_state(state);
     return state;
+}
+
+static void oa_mq_ref_record_locked(oa_mq_queue_t *q, int pid) {
+    if (!q || pid <= 0) {
+        return;
+    }
+    for (int i = 0; i < OA_MQ_REF_PIDS; i++) {
+        if (q->ref_pids[i] == pid) {
+            q->ref_counts[i]++;
+            return;
+        }
+        if (q->ref_pids[i] == 0) {
+            q->ref_pids[i] = pid;
+            q->ref_counts[i] = 1;
+            return;
+        }
+    }
+}
+
+static void oa_mq_ref_unrecord_locked(oa_mq_queue_t *q, int pid) {
+    if (!q || pid <= 0) {
+        return;
+    }
+    for (int i = 0; i < OA_MQ_REF_PIDS; i++) {
+        if (q->ref_pids[i] != pid) {
+            continue;
+        }
+        if (q->ref_counts[i] > 0) {
+            q->ref_counts[i]--;
+        }
+        if (q->ref_counts[i] == 0) {
+            q->ref_pids[i] = 0;
+        }
+        return;
+    }
+}
+
+static void oa_mq_prune_queue_locked(oa_mq_queue_t *q) {
+    if (!q || !q->used) {
+        return;
+    }
+    for (int i = 0; i < OA_MQ_REF_PIDS; i++) {
+        int pid = q->ref_pids[i];
+        if (pid <= 0) {
+            continue;
+        }
+        if (oa_kill(pid, 0) == -3) {
+            q->refs -= q->ref_counts[i];
+            if (q->refs < 0) {
+                q->refs = 0;
+            }
+            q->ref_pids[i] = 0;
+            q->ref_counts[i] = 0;
+        }
+    }
+    if (q->unlinked && q->refs == 0) {
+        oa_mq_zero(q, sizeof(*q));
+    }
+}
+
+static void oa_mq_prune_state(oa_mq_state_t *state) {
+    if (!state) {
+        return;
+    }
+    oa_mq_spin_lock(&state->lock);
+    for (int i = 0; i < OA_MQ_MAX_QUEUES; i++) {
+        oa_mq_prune_queue_locked(&state->queues[i]);
+    }
+    oa_mq_spin_unlock(&state->lock);
 }
 
 static oa_mq_fd_t *oa_mq_fd(oa_fd_t *f) {
@@ -213,7 +279,7 @@ static int oa_mq_fd_valid(oa_fd_t *f) {
 
 static int oa_mq_timeout_deadline(const oa_timespec_t *at, long long *deadline) {
     if (!at) {
-        *deadline = 0;
+        *deadline = -1;
         return 0;
     }
     if (at->tv_nsec < 0 || at->tv_nsec >= 1000000000LL) {
@@ -233,7 +299,7 @@ static int oa_mq_timeout_deadline(const oa_timespec_t *at, long long *deadline) 
 }
 
 static int oa_mq_deadline_passed(long long deadline) {
-    if (deadline == 0) {
+    if (deadline < 0) {
         return 0;
     }
     long long now = oa_clock_ms_for(0);
@@ -374,6 +440,7 @@ long oa_mq_open(const char *name, int flags, int mode,
     g_oa_mq_fds[fd_slot].access = access;
     g_oa_mq_fds[fd_slot].nonblock = nonblock;
     q->refs++;
+    oa_mq_ref_record_locked(q, (int)oa_getpid());
     oa_mq_spin_unlock(&state->lock);
     return vfd;
 }
@@ -420,7 +487,7 @@ long oa_mq_timedsend(int fd, const void *msg, unsigned long len,
     if (!msg && len) {
         return -OA_MQ_EFAULT;
     }
-    long long deadline = 0;
+    long long deadline = -1;
     int trc = oa_mq_timeout_deadline(abs_timeout, &deadline);
     if (trc != 0) {
         return trc;
@@ -492,7 +559,7 @@ long oa_mq_timedreceive(int fd, void *msg, unsigned long len,
     if (!msg && len) {
         return -OA_MQ_EFAULT;
     }
-    long long deadline = 0;
+    long long deadline = -1;
     int trc = oa_mq_timeout_deadline(abs_timeout, &deadline);
     if (trc != 0) {
         return trc;
@@ -691,8 +758,11 @@ static long oa_mq_close_impl(oa_fd_t *f) {
         if (q->used && q->refs > 0) {
             q->refs--;
         }
-        if (q->used && q->refs == 0 && q->unlinked) {
-            oa_mq_zero(q, sizeof(*q));
+        if (q->used) {
+            oa_mq_ref_unrecord_locked(q, (int)oa_getpid());
+        }
+        if (q->used) {
+            oa_mq_prune_queue_locked(q);
         }
     }
     oa_mq_spin_unlock(&state->lock);
@@ -771,6 +841,7 @@ static long oa_mq_dup_impl(oa_fd_t *f, int newfd) {
     oa_mq_state_t *state = oa_mq_state();
     oa_mq_spin_lock(&state->lock);
     state->queues[src->qidx].refs++;
+    oa_mq_ref_record_locked(&state->queues[src->qidx], (int)oa_getpid());
     oa_mq_spin_unlock(&state->lock);
     return nfd;
 }
@@ -792,6 +863,21 @@ static void oa_mq_fork_child(oa_fd_t *f) {
     if (mfd->qidx >= 0 && mfd->qidx < OA_MQ_MAX_QUEUES &&
         state->queues[mfd->qidx].used) {
         state->queues[mfd->qidx].refs++;
+    }
+    oa_mq_spin_unlock(&state->lock);
+}
+
+static void oa_mq_fork_child_post(oa_fd_t *f) {
+    oa_mq_fd_t *mfd = oa_mq_fd(f);
+    if (!mfd || !mfd->used) {
+        return;
+    }
+    oa_mq_state_t *state = oa_mq_state();
+    oa_mq_spin_lock(&state->lock);
+    if (mfd->qidx >= 0 && mfd->qidx < OA_MQ_MAX_QUEUES &&
+        state->queues[mfd->qidx].used) {
+        oa_mq_ref_record_locked(&state->queues[mfd->qidx],
+                                (int)oa_getpid());
     }
     oa_mq_spin_unlock(&state->lock);
 }
@@ -825,4 +911,5 @@ static const oa_fd_ops_t mq_ops = {
     .set_nonblock = oa_mq_set_nonblock,
     .fork_child = oa_mq_fork_child,
     .fork_abort = oa_mq_fork_abort,
+    .fork_child_post = oa_mq_fork_child_post,
 };

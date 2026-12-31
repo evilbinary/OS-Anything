@@ -24,7 +24,7 @@ SECTIONS
         __eh_frame_hdr_end = .;
     }
 
-    . = 0x48500000;
+    . = 0x48400000;
 
     .dynamic :
     {
