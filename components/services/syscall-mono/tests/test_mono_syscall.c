@@ -146,9 +146,45 @@ int process_mt_thread_set_tls(process_mt_tid_t tid, unsigned long tls) {
     return 0;
 }
 
+int signal_mt_init(void) {
+    return 0;
+}
+
+int signal_mt_process_create(signal_mt_pid_t pid) {
+    (void)pid;
+    return 0;
+}
+
+int signal_mt_process_fork(signal_mt_pid_t parent_pid,
+                           signal_mt_pid_t child_pid) {
+    (void)parent_pid;
+    (void)child_pid;
+    return 0;
+}
+
+int signal_mt_process_remove(signal_mt_pid_t pid) {
+    (void)pid;
+    return 0;
+}
+
+int signal_mt_process_send_info(signal_mt_pid_t pid, int sig, int sender,
+                                int code, long long value) {
+    (void)pid;
+    (void)sig;
+    (void)sender;
+    (void)code;
+    (void)value;
+    return 0;
+}
+
 int signal_mt_thread_copy(signal_mt_tid_t from_tid, signal_mt_tid_t to_tid) {
     (void)from_tid;
     (void)to_tid;
+    return 0;
+}
+
+int signal_mt_thread_clear(signal_mt_tid_t tid) {
+    (void)tid;
     return 0;
 }
 
@@ -244,6 +280,11 @@ int timer_add_handler(oa_timer_handler_t handler, void *arg) {
 }
 
 int process_mt_add_cleanup_hook(process_mt_cleanup_hook_t fn) {
+    (void)fn;
+    return 0;
+}
+
+int process_mt_add_lifecycle_hook(process_mt_lifecycle_hook_t fn) {
     (void)fn;
     return 0;
 }

@@ -57,6 +57,7 @@ class ProcessMtContractTest(unittest.TestCase):
         self.assertNotIn("process.v1", doc.get("provides") or [])
         self.assertNotEqual(doc.get("status"), "planned")
         self.assertIn("thread.v1", doc.get("requires") or [])
+        self.assertNotIn("signal-mt.v1", doc.get("requires") or [])
         families = spec.normalize_compatibility(doc)["families"]
         self.assertIn("monolithic", families)
         self.assertNotIn("baremetal", families)
@@ -76,6 +77,8 @@ class ProcessMtContractTest(unittest.TestCase):
             "cpu_wfi",
         ):
             self.assertIn(symbol, text)
+        self.assertNotIn("signal_mt", text)
+        self.assertIn("process_mt_add_lifecycle_hook", text)
         result = interface_verifier.verify_interface(ROOT, "process-mt.v1")
         self.assertTrue(result["ok"], result.get("error"))
         data = result["data"]

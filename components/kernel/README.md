@@ -40,8 +40,9 @@
   提供 `process.v1` 和 `process-mt.v1` 两个进程模型（除非只是并存做测试）。
 - `thread` 只管理执行状态，不管理文件描述符、信号等进程资源。
 - `process-mt` 依赖 `thread.v1`，不直接操作 `context.v1` 创建执行流；进程退出通过
-  `thread_exit_group(tgid)` 标记同组线程。信号状态与队列由独立 `signal-mt` 管理，
-  `process-mt` 只在创建/fork/退出等生命周期事件中调用 `signal-mt.v1`。
+  `thread_exit_group(tgid)` 标记同组线程。`process-mt` 不依赖 `signal-mt.v1`，只在
+  创建/fork/退出/线程退出等生命周期点触发通用 hook；`signal-mt` 状态维护及
+  `SIGCHLD` 语义由上层（如 `syscall-mono`）通过生命周期 hook 接入。
 - `baremetal` 不引入线程；`monolithic` 的线程路径使用 `thread + sched-thread`。
 
 ## 内核解耦与扩展原则
@@ -69,6 +70,7 @@
 | IRQ 返回 frame | `irq_dispatch_end(irq, frame)` + `irq_set_end_hook()` | `syscall-mono-posix` 注册异步信号帧注入 |
 | 定时器 tick | `timer_set_handler()`（兼容单槽位）+ `timer_add_handler()` / `timer_remove_handler()` | POSIX timer、futex 超时等 |
 | 进程退出清理 | `process_mt_set_cleanup_hook()`（兼容单槽位）+ `process_mt_add_cleanup_hook()` | futex、POSIX 资源清理等 |
+| 进程/线程生命周期 | `process_mt_add_lifecycle_hook()`：create/fork/remove/exit/parent-status/thread-copy/thread-exit | `syscall-mono` 注册 signal 状态生命周期与 `SIGCHLD` 转发 |
 
 组件职责边界：
 
@@ -80,7 +82,8 @@
 - `syscall-mono-posix` 负责 POSIX personality：注册 syscall handler、timer tick
   handler、IRQ end hook 和子系统初始化；内核不出现任何 `mono_posix_*` 引用。
 - `signal-mt` 只维护 pending/blocked/sigqueue/siginfo 状态，不处理 trap frame、
-  trampoline 或用户态异步投递策略。
+  trampoline 或用户态异步投递策略；它也不反向依赖 `process-mt`，其进程/线程状态
+  生命周期由 `syscall-mono` 通过 `process_mt_add_lifecycle_hook()` 注册回调来维护。
 - `futex` 只维护等待队列，不依赖内核入口；初始化、超时和退出清理由使用它的上层
   服务通过通用 hook 接入。
 

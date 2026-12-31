@@ -35,7 +35,10 @@
    - `timer_add_handler()` 允许 POSIX timer 与 futex 超时等多个消费者注册 tick；
      保留 `timer_set_handler()` 兼容旧单槽位调用；
    - `process_mt_add_cleanup_hook()` 允许 futex 与 POSIX 资源等注册进程退出清理；
-     保留 `process_mt_set_cleanup_hook()` 兼容旧调用。
+     保留 `process_mt_set_cleanup_hook()` 兼容旧调用；
+   - `process_mt_add_lifecycle_hook()` 提供进程/线程生命周期事件（create/fork/
+     remove/exit/parent-status/thread-copy/thread-exit），由上层 `syscall-mono` 注册
+     signal 状态维护和 `SIGCHLD` 转发，`process-mt` 不依赖 `signal-mt.v1`。
 
 3. **生命周期由通用层触发**
    - SVC：`kernel-pro` 只调用 `syscall_init/dispatch/take_switch_frame`；
@@ -46,8 +49,10 @@
    - 进程退出：`process-mt` 在退出清理点依次执行单槽位和已注册的 cleanup hook。
 
 4. **策略留在所属组件**
-   - `syscall-mono` 负责 syscall 表、futex 初始化、超时唤醒和进程清理；
+   - `syscall-mono` 负责 syscall 表、futex 初始化/超时唤醒/进程清理，以及通过
+     process-mt 生命周期 hook 维护 signal 状态生命周期和 `SIGCHLD` 转发；
    - `syscall-mono-posix` 负责 POSIX syscall、timer/IRQ hook、异步信号投递；
+   - `process-mt` 不依赖 `signal-mt.v1` 或 `futex.v1`；
    - `signal-mt` 仅维护信号状态，不操作 trap frame；
    - `futex` 仅维护等待队列；
    - `kernel-pro` 不认识上述任何具体策略。

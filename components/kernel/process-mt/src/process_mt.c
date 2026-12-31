@@ -11,7 +11,6 @@
  */
 
 #include "process_mt.h"
-#include "signal_mt.h"
 #include "thread.h"
 #include "context.h"
 #include "aspace.h"
@@ -82,9 +81,55 @@ static oa_process_mt_waiter_t g_waiters[OA_PROCESS_MT_WAITERS];
 static process_mt_cleanup_hook_t g_cleanup_hook;
 static process_mt_cleanup_hook_t
     g_cleanup_hooks[OA_PROCESS_MT_CLEANUP_HOOKS];
+#define OA_PROCESS_MT_LIFECYCLE_HOOKS 8
+static process_mt_lifecycle_hook_t
+    g_lifecycle_hooks[OA_PROCESS_MT_LIFECYCLE_HOOKS];
 
 int process_mt_set_cleanup_hook(process_mt_cleanup_hook_t fn) {
     g_cleanup_hook = fn;
+    return 0;
+}
+
+int process_mt_add_lifecycle_hook(process_mt_lifecycle_hook_t fn) {
+    if (!fn) {
+        return OA_PROCESS_MT_EINVAL;
+    }
+    for (int i = 0; i < OA_PROCESS_MT_LIFECYCLE_HOOKS; i++) {
+        if (g_lifecycle_hooks[i] == fn) {
+            return 0;
+        }
+    }
+    for (int i = 0; i < OA_PROCESS_MT_LIFECYCLE_HOOKS; i++) {
+        if (!g_lifecycle_hooks[i]) {
+            g_lifecycle_hooks[i] = fn;
+            return 0;
+        }
+    }
+    return OA_PROCESS_MT_EAGAIN;
+}
+
+static int notify_lifecycle(process_mt_event_type_t type,
+                            process_mt_pid_t pid,
+                            process_mt_pid_t parent,
+                            process_mt_tid_t tid,
+                            process_mt_tid_t parent_tid,
+                            int code) {
+    process_mt_event_t ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = type;
+    ev.pid = pid;
+    ev.parent = parent;
+    ev.tid = tid;
+    ev.parent_tid = parent_tid;
+    ev.code = code;
+    for (int i = 0; i < OA_PROCESS_MT_LIFECYCLE_HOOKS; i++) {
+        if (g_lifecycle_hooks[i]) {
+            int rc = g_lifecycle_hooks[i](&ev);
+            if (rc != 0) {
+                return rc;
+            }
+        }
+    }
     return 0;
 }
 
@@ -482,9 +527,6 @@ int process_mt_init(void) {
     if (rc != OA_THREAD_OK) {
         return rc;
     }
-    if (signal_mt_init() != OA_SIGNAL_MT_OK) {
-        return OA_PROCESS_MT_ENOMEM;
-    }
     context_set_aspace_switch((oa_context_aspace_switch_t)aspace_switch);
     g_head = 0;
     g_free_processes = 0;
@@ -492,6 +534,7 @@ int process_mt_init(void) {
     memset(g_waiters, 0, sizeof(g_waiters));
     g_cleanup_hook = 0;
     memset(g_cleanup_hooks, 0, sizeof(g_cleanup_hooks));
+    memset(g_lifecycle_hooks, 0, sizeof(g_lifecycle_hooks));
     return 0;
 }
 
@@ -513,7 +556,9 @@ process_mt_pid_t process_mt_create(process_mt_entry_t entry,
         free_process(p);
         return OA_PROCESS_MT_ENOMEM;
     }
-    if (signal_mt_process_create((signal_mt_pid_t)pid) != OA_SIGNAL_MT_OK) {
+    process_mt_pid_t parent = process_mt_current();
+    if (notify_lifecycle(OA_PROCESS_MT_EVENT_PROCESS_CREATE, pid, parent,
+                         0, 0, 0) != 0) {
         free_process(p);
         return OA_PROCESS_MT_ENOMEM;
     }
@@ -521,13 +566,14 @@ process_mt_pid_t process_mt_create(process_mt_entry_t entry,
         pid, entry, arg, user_stack_top, kernel_stack, kernel_stack_size,
         (void *)0, OA_THREAD_FLAG_KERNEL | OA_THREAD_FLAG_FPU);
     if (tid <= 0) {
-        (void)signal_mt_process_remove((signal_mt_pid_t)pid);
+        (void)notify_lifecycle(OA_PROCESS_MT_EVENT_PROCESS_REMOVE, pid,
+                               parent, 0, 0, 0);
         free_process(p);
         return (process_mt_pid_t)tid;
     }
     p->pid = pid;
     p->main_tid = tid;
-    p->parent = process_mt_current();
+    p->parent = parent;
     p->pgid = pid;
     p->sid = pid;
     p->level = OA_PROCESS_MT_LEVEL_KERNEL;
@@ -555,7 +601,9 @@ process_mt_pid_t process_mt_create_user(process_mt_entry_t entry,
         free_process(p);
         return OA_PROCESS_MT_ENOMEM;
     }
-    if (signal_mt_process_create((signal_mt_pid_t)pid) != OA_SIGNAL_MT_OK) {
+    process_mt_pid_t parent = process_mt_current();
+    if (notify_lifecycle(OA_PROCESS_MT_EVENT_PROCESS_CREATE, pid, parent,
+                         0, 0, 0) != 0) {
         free_process(p);
         return OA_PROCESS_MT_ENOMEM;
     }
@@ -563,13 +611,14 @@ process_mt_pid_t process_mt_create_user(process_mt_entry_t entry,
         pid, entry, arg, user_stack_top, aspace,
         OA_THREAD_FLAG_USER | OA_THREAD_FLAG_FPU | OA_THREAD_FLAG_ASPACE);
     if (tid <= 0) {
-        (void)signal_mt_process_remove((signal_mt_pid_t)pid);
+        (void)notify_lifecycle(OA_PROCESS_MT_EVENT_PROCESS_REMOVE, pid,
+                               parent, 0, 0, 0);
         free_process(p);
         return (process_mt_pid_t)tid;
     }
     p->pid = pid;
     p->main_tid = tid;
-    p->parent = process_mt_current();
+    p->parent = parent;
     p->pgid = pid;
     p->sid = pid;
     p->level = OA_PROCESS_MT_LEVEL_USER;
@@ -621,8 +670,8 @@ process_mt_pid_t process_mt_fork(process_mt_pid_t parent, void *aspace) {
         free_process(p);
         return OA_PROCESS_MT_ENOMEM;
     }
-    if (signal_mt_process_fork((signal_mt_pid_t)parent,
-                               (signal_mt_pid_t)pid) != OA_SIGNAL_MT_OK) {
+    if (notify_lifecycle(OA_PROCESS_MT_EVENT_PROCESS_FORK, pid, parent,
+                         0, parent_tid, 0) != 0) {
         free_process(p);
         return OA_PROCESS_MT_ENOMEM;
     }
@@ -633,7 +682,8 @@ process_mt_pid_t process_mt_fork(process_mt_pid_t parent, void *aspace) {
         OA_THREAD_FLAG_ASPACE;
     oa_tid_t tid = thread_clone_user(parent_tid, pid, aspace, flags);
     if (tid <= 0) {
-        (void)signal_mt_process_remove((signal_mt_pid_t)pid);
+        (void)notify_lifecycle(OA_PROCESS_MT_EVENT_PROCESS_REMOVE, pid,
+                               parent, 0, 0, 0);
         free_process(p);
         return (process_mt_pid_t)tid;
     }
@@ -649,8 +699,8 @@ process_mt_pid_t process_mt_fork(process_mt_pid_t parent, void *aspace) {
     p->nocldwait = parent_process->nocldwait;
     p->start_ticks = timer_ticks();
     p->aspace = aspace;
-    (void)signal_mt_thread_copy((signal_mt_tid_t)parent_tid,
-                                (signal_mt_tid_t)tid);
+    (void)notify_lifecycle(OA_PROCESS_MT_EVENT_THREAD_COPY, pid, parent,
+                           tid, parent_tid, 0);
     strncpy(p->name, parent_process->name, OA_PROCESS_MT_NAME_MAX - 1);
     p->name[OA_PROCESS_MT_NAME_MAX - 1] = 0;
     if (p->name[0]) {
@@ -782,7 +832,8 @@ int process_mt_exit(process_mt_pid_t pid, int code) {
     }
     p->state = OA_PROCESS_MT_STATE_DEAD;
     p->exit_code = code;
-    (void)signal_mt_process_remove((signal_mt_pid_t)pid);
+    (void)notify_lifecycle(OA_PROCESS_MT_EVENT_PROCESS_EXIT, pid, parent,
+                           0, 0, code);
     p->exec_restore_pending = 0;
     notify_cleanup(p);
     (void)thread_exit_group(pid, code);
@@ -1066,8 +1117,8 @@ static void notify_parent_status(process_mt_t *p, int code) {
     }
     process_mt_t *parent = find_process(p->parent);
     if (parent && parent->state != OA_PROCESS_MT_STATE_DEAD) {
-        (void)signal_mt_process_send_info((signal_mt_pid_t)parent->pid, 17,
-                                          (int)p->pid, code, 0);
+        (void)notify_lifecycle(OA_PROCESS_MT_EVENT_PARENT_STATUS, p->pid,
+                               p->parent, 0, 0, code);
     }
 }
 
@@ -1388,7 +1439,8 @@ int process_mt_thread_exit(process_mt_tid_t tid_arg, int code) {
     if (rc != OA_THREAD_OK) {
         return OA_PROCESS_MT_EINVAL;
     }
-    (void)signal_mt_thread_clear((signal_mt_tid_t)tid);
+    (void)notify_lifecycle(OA_PROCESS_MT_EVENT_THREAD_EXIT, pid, 0, tid,
+                           0, code);
     wake_thread_waiters(tid);
     process_mt_t *p = find_process(pid);
     if (p) {

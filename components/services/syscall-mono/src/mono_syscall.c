@@ -456,10 +456,43 @@ static void syscall_futex_cleanup(process_mt_pid_t pid) {
     (void)futex_remove_pid((int)pid);
 }
 
+static int syscall_signal_lifecycle(const process_mt_event_t *ev) {
+    if (!ev) {
+        return 0;
+    }
+    switch (ev->type) {
+    case OA_PROCESS_MT_EVENT_PROCESS_CREATE:
+        return signal_mt_process_create((signal_mt_pid_t)ev->pid);
+    case OA_PROCESS_MT_EVENT_PROCESS_FORK:
+        return signal_mt_process_fork((signal_mt_pid_t)ev->parent,
+                                      (signal_mt_pid_t)ev->pid);
+    case OA_PROCESS_MT_EVENT_PROCESS_REMOVE:
+    case OA_PROCESS_MT_EVENT_PROCESS_EXIT:
+        (void)signal_mt_process_remove((signal_mt_pid_t)ev->pid);
+        return 0;
+    case OA_PROCESS_MT_EVENT_PARENT_STATUS:
+        (void)signal_mt_process_send_info((signal_mt_pid_t)ev->parent, 17,
+                                          (int)ev->pid, ev->code, 0);
+        return 0;
+    case OA_PROCESS_MT_EVENT_THREAD_COPY:
+        (void)signal_mt_thread_copy((signal_mt_tid_t)ev->parent_tid,
+                                    (signal_mt_tid_t)ev->tid);
+        return 0;
+    case OA_PROCESS_MT_EVENT_THREAD_EXIT:
+        (void)signal_mt_thread_clear((signal_mt_tid_t)ev->tid);
+        return 0;
+    default:
+        return 0;
+    }
+}
+
 int syscall_init(void) {
     int rc = futex_init();
     if (rc != 0) {
         return rc;
+    }
+    if (signal_mt_init() != OA_SIGNAL_MT_OK) {
+        return -22;
     }
     rc = mono_syscall_init();
     if (rc != 0) {
@@ -470,6 +503,10 @@ int syscall_init(void) {
         return rc;
     }
     (void)process_mt_add_cleanup_hook(syscall_futex_cleanup);
+    rc = process_mt_add_lifecycle_hook(syscall_signal_lifecycle);
+    if (rc != 0) {
+        return rc;
+    }
     return 0;
 }
 

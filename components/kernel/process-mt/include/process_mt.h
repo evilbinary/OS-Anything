@@ -135,4 +135,27 @@ typedef void (*process_mt_cleanup_hook_t)(process_mt_pid_t pid);
 int process_mt_set_cleanup_hook(process_mt_cleanup_hook_t fn);
 int process_mt_add_cleanup_hook(process_mt_cleanup_hook_t fn);
 
+typedef enum {
+    OA_PROCESS_MT_EVENT_NONE = 0,
+    OA_PROCESS_MT_EVENT_PROCESS_CREATE,
+    OA_PROCESS_MT_EVENT_PROCESS_FORK,
+    OA_PROCESS_MT_EVENT_PROCESS_REMOVE,
+    OA_PROCESS_MT_EVENT_PROCESS_EXIT,
+    OA_PROCESS_MT_EVENT_PARENT_STATUS,
+    OA_PROCESS_MT_EVENT_THREAD_COPY,
+    OA_PROCESS_MT_EVENT_THREAD_EXIT,
+} process_mt_event_type_t;
+
+typedef struct {
+    process_mt_event_type_t type;
+    process_mt_pid_t pid;
+    process_mt_pid_t parent;
+    process_mt_tid_t tid;
+    process_mt_tid_t parent_tid;
+    int code;
+} process_mt_event_t;
+
+typedef int (*process_mt_lifecycle_hook_t)(const process_mt_event_t *ev);
+int process_mt_add_lifecycle_hook(process_mt_lifecycle_hook_t fn);
+
 #endif
