@@ -196,6 +196,90 @@ static void list_dir(const char *path) {
     oa_syscall(OA_SYS_CLOSE, fd);
 }
 
+static void uname_field(const char *text, int *first) {
+    if (!*first) {
+        oa_write(1, " ", 1);
+    }
+    *first = 0;
+    if (text) {
+        oa_write(1, text, oa_strlen(text));
+    }
+}
+
+static void uname_builtin(int argc, char **argv) {
+    oa_utsname_t u;
+    if (oa_uname(&u) != 0) {
+        oa_puts("uname: error\n");
+        return;
+    }
+    unsigned int fields = 0;
+    const unsigned int F_SYS = 1U;
+    const unsigned int F_NODE = 2U;
+    const unsigned int F_REL = 4U;
+    const unsigned int F_VER = 8U;
+    const unsigned int F_MACH = 16U;
+    if (argc <= 1) {
+        fields = F_SYS;
+    } else {
+        for (int i = 1; i < argc; i++) {
+            const char *arg = argv[i];
+            if (!arg || arg[0] != '-' || !arg[1]) {
+                oa_puts("uname: usage uname [-asnrvm] [--all]\n");
+                return;
+            }
+            if (oa_str_eq(arg, "--all")) {
+                fields = F_SYS | F_NODE | F_REL | F_VER | F_MACH;
+                continue;
+            }
+            for (const char *p = arg + 1; *p; p++) {
+                switch (*p) {
+                case 'a':
+                    fields = F_SYS | F_NODE | F_REL | F_VER | F_MACH;
+                    break;
+                case 's':
+                    fields |= F_SYS;
+                    break;
+                case 'n':
+                    fields |= F_NODE;
+                    break;
+                case 'r':
+                    fields |= F_REL;
+                    break;
+                case 'v':
+                    fields |= F_VER;
+                    break;
+                case 'm':
+                    fields |= F_MACH;
+                    break;
+                case 'o':
+                    fields |= F_SYS;
+                    break;
+                default:
+                    oa_puts("uname: usage uname [-asnrvm] [--all]\n");
+                    return;
+                }
+            }
+        }
+    }
+    int first = 1;
+    if (fields & F_SYS) {
+        uname_field(u.sysname, &first);
+    }
+    if (fields & F_NODE) {
+        uname_field(u.nodename, &first);
+    }
+    if (fields & F_REL) {
+        uname_field(u.release, &first);
+    }
+    if (fields & F_VER) {
+        uname_field(u.version, &first);
+    }
+    if (fields & F_MACH) {
+        uname_field(u.machine, &first);
+    }
+    oa_write(1, "\n", 1);
+}
+
 static void cat_file(const char *path) {
     int fd = (int)oa_syscall3(OA_SYS_OPEN, (long)path, OA_O_RDONLY, 0);
     if (fd < 0) {
@@ -521,7 +605,7 @@ static void execute_line(char *line) {
     argv[argc] = 0;
 
     if (oa_str_eq(argv[0], "help")) {
-        oa_puts("builtins: help echo pwd cd ls cat stat mkdir rm rmdir touch run exec pid ps poweroff jobs fg stop bg exit\n");
+        oa_puts("builtins: help echo pwd uname cd ls cat stat mkdir rm rmdir touch run exec pid ps poweroff jobs fg stop bg exit\n");
         oa_puts("external: commands resolve to /ext2/<name>\n");
         oa_puts("pipes: cmd1 | cmd2 (external commands)\n");
         oa_puts("background: cmd &\n");
@@ -556,6 +640,10 @@ static void execute_line(char *line) {
             oa_puts(cwd);
             oa_puts("\n");
         }
+        return;
+    }
+    if (oa_str_eq(argv[0], "uname")) {
+        uname_builtin(argc, argv);
         return;
     }
     if (oa_str_eq(argv[0], "cd")) {

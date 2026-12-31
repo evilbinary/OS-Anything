@@ -85,6 +85,47 @@ void oa_put_num(long value) {
     oa_write(1, buf, (unsigned long)n);
 }
 
+static void oa_copy_uts_field(char *dst, unsigned long cap, const char *src) {
+    if (!dst || cap == 0) {
+        return;
+    }
+    unsigned long i = 0;
+    if (src) {
+        while (src[i] && i + 1 < cap) {
+            dst[i] = src[i];
+            i++;
+        }
+    }
+    dst[i] = 0;
+}
+
+int oa_uname(oa_utsname_t *out) {
+    if (!out) {
+        return -22;
+    }
+#if defined(__x86_64__) || defined(_M_X64)
+    const char *machine = "x86_64";
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    const char *machine = "aarch64";
+#elif defined(__arm__) || defined(_M_ARM)
+    const char *machine = "armv7l";
+#elif defined(__i386__) || defined(_M_IX86)
+    const char *machine = "i686";
+#elif defined(__riscv) && __riscv_xlen == 64
+    const char *machine = "riscv64";
+#elif defined(__xtensa__)
+    const char *machine = "xtensa";
+#else
+    const char *machine = "unknown";
+#endif
+    oa_copy_uts_field(out->sysname, sizeof(out->sysname), "OS-Anything");
+    oa_copy_uts_field(out->nodename, sizeof(out->nodename), "oa");
+    oa_copy_uts_field(out->release, sizeof(out->release), "0.1");
+    oa_copy_uts_field(out->version, sizeof(out->version), "0.1");
+    oa_copy_uts_field(out->machine, sizeof(out->machine), machine);
+    return 0;
+}
+
 int oa_split_line(char *line, char **argv, int max) {
     int argc = 0;
     char *p = line;

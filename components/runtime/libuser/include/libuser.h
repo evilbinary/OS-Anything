@@ -168,8 +168,16 @@ typedef struct {
 /* Must stay layout-compatible with oa_vfs_dirent_t (vfs.h). */
 typedef struct {
     int type;
-    char name[512];
+    char name[256];
 } oa_dirent_t;
+
+typedef struct {
+    char sysname[65];
+    char nodename[65];
+    char release[65];
+    char version[65];
+    char machine[65];
+} oa_utsname_t;
 
 typedef struct {
     int fd;
@@ -451,6 +459,7 @@ long oa_ps(char *buf, unsigned long len);
 long oa_poweroff(void);
 void oa_puts(const char *s);
 void oa_put_num(long value);
+int oa_uname(oa_utsname_t *out);
 int oa_snprintf(char *buf, unsigned long size, const char *fmt, ...)
     __attribute__((format(printf, 3, 4)));
 int oa_printf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));

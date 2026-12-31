@@ -146,7 +146,7 @@ typedef struct {
 
 typedef struct {
     int type;
-    char name[512];
+    char name[256];
 } oa_dirent_t;
 
 int main(int argc, char **argv, char **envp) {
