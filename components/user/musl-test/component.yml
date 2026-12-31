@@ -9,24 +9,24 @@ id: musl-test
 role: app
 version: 0.1.0
 status: experimental
-description: "musl 1.2.5 libc 端口验证程序：通过 libuser 后端运行 snprintf/printf、string、strtol、qsort、malloc/calloc/realloc、mmap/mprotect/munmap 和 ctype 测试。"
+description: "musl 1.2.5 libc 端口验证程序：通过 libuser 后端运行 snprintf/printf、string、strtol、qsort、malloc/calloc/realloc、mmap/mprotect/munmap 和 ctype 测试（EL0 与 host x86_64 sim 通用）。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu, metal]
-toolchains: [aarch64-none-elf]
+targets: [host, qemu, metal]
+toolchains: [native, aarch64-none-elf]
 
 provides: []
 requires: []
 
-architectures: [arm64]
+architectures: [x86_64, arm64]
 
 compatibility:
-  families: [baremetal, monolithic, microkernel]
+  families: [sim, baremetal, monolithic, microkernel]
   domain: process
-  isa: armv8a
+  isa: [x86_64, armv8a]
 
 implementations:
   default:
     source: src/main.c
-    description: AArch64 EL0 musl libc smoke test
+    description: AArch64 EL0 / host x86_64 musl libc smoke test

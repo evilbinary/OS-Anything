@@ -9,22 +9,22 @@ id: musl
 role: runtime
 version: 1.2.5
 status: experimental
-description: "第三方 musl 1.2.5 C 库 EL0 移植（通过 libuser oa_* 适配 monolithic/microkernel/direct 后端）：以直接编译上游 musl 源码为主，仅保留 musl_port.c syscall 翻译与 musl_compat.c 平台 glue；提供 string/ctype/stdlib/malloc、stdio（整数/字符串/浮点格式化与解析、fopen/fread/fwrite/gets/fseek/...）、文件与目录、时间、进程、信号、poll/select/epoll、wchar/UTF-8 locale、pthread/C11 threads/信号量与 POSIX 匿名信号量；monolithic 下 brk 走 oa_brk 真实堆、大块分配走 oa_mmap/oa_munmap、文件系统经 syscall-mono-posix 的 VFS ramfs、pthread 走上游 musl 线程实现与 libuser oa_clone/oa_futex/TLS。"
+description: "第三方 musl 1.2.5 C 库 EL0 移植（通过 libuser oa_* 适配 monolithic/microkernel/direct 后端，并支持 host x86_64 模拟器）：以直接编译上游 musl 源码为主，仅保留 musl_port.c syscall 翻译与 musl_compat.c 平台 glue；提供 string/ctype/stdlib/malloc、stdio（整数/字符串/浮点格式化与解析、fopen/fread/fwrite/gets/fseek/...）、文件与目录、时间、进程、信号、poll/select/epoll、wchar/UTF-8 locale、pthread/C11 threads/信号量与 POSIX 匿名信号量；monolithic 下 brk 走 oa_brk 真实堆、大块分配走 oa_mmap/oa_munmap、文件系统经 syscall-mono-posix 的 VFS ramfs、pthread 走上游 musl 线程实现与 libuser oa_clone/oa_futex/TLS。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: MIT
 language: c
-targets: [qemu, metal]
-toolchains: [aarch64-none-elf]
+targets: [host, qemu, metal]
+toolchains: [native, aarch64-none-elf]
 
 provides: []
 requires: []
 
-architectures: [arm64]
+architectures: [x86_64, arm64]
 
 compatibility:
-  families: [baremetal, monolithic, microkernel]
+  families: [sim, baremetal, monolithic, microkernel]
   domain: process
-  isa: armv8a
+  isa: [x86_64, armv8a]
 
 third_party:
   urls:
@@ -333,7 +333,7 @@ implementations:
       - $third_party/src/sched/sched_yield.c
       - $third_party/src/sched/sched_getcpu.c
       - $third_party/ldso/dynlink.c
-      - $third_party/src/ldso/aarch64/tlsdesc.s
+      - $third_party/src/ldso/$arch/tlsdesc.s
       - $third_party/src/ldso/dlsym.c
       - $third_party/src/ldso/dlclose.c
       - $third_party/src/ldso/dlerror.c
@@ -452,7 +452,7 @@ implementations:
       - $third_party/src/thread/__wait.c
       - $third_party/src/thread/__timedwait.c
       - $third_party/src/thread/pthread_create.c
-      - $third_party/src/thread/aarch64/syscall_cp.s
+      - $third_party/src/thread/$arch/syscall_cp.s
       - $third_party/src/thread/pthread_join.c
       - $third_party/src/thread/pthread_cancel.c
       - $third_party/src/thread/pthread_detach.c
@@ -624,8 +624,8 @@ implementations:
       - $third_party/src/malloc/free.c
       - $third_party/src/malloc/realloc.c
       - $third_party/src/malloc/replaced.c
-      - $third_party/src/setjmp/aarch64/setjmp.s
-      - $third_party/src/setjmp/aarch64/longjmp.s
+      - $third_party/src/setjmp/$arch/setjmp.s
+      - $third_party/src/setjmp/$arch/longjmp.s
       - $third_party/src/time/clock.c
       - $third_party/src/time/difftime.c
       - $third_party/src/time/mktime.c
@@ -806,6 +806,11 @@ implementations:
       - $third_party/src/math/expl.c
       - $third_party/src/math/logl.c
       - $third_party/src/math/powl.c
+      - $third_party/src/math/fabsl.c
+      - $third_party/src/math/floorl.c
+      - $third_party/src/math/frexpl.c
+      - $third_party/src/math/scalbnl.c
+      - $third_party/src/math/__polevll.c
       - $third_party/src/network/socket.c
       - $third_party/src/network/recv.c
       - $third_party/src/network/recvfrom.c
@@ -820,21 +825,25 @@ implementations:
     include: &musl_private_include
       - ../../runtime/libuser/include
       - port/arch
+      - port/arch/$arch
       - port/override
-      - port/include
+      - port/include/$arch
       - $third_party/src/include
       - $third_party/src/internal
-      - $third_party/arch/aarch64
+      - $third_party/src
+      - $third_party/arch/$arch
       - $third_party/arch/generic
       - $third_party/src/errno
       - $third_party/include
-    description: OS-Anything EL0 musl 1.2.5 libuser port
+    description: OS-Anything musl 1.2.5 libuser port (arch-adaptive)
     user:
       source: port/musl_port.c
       sources: *musl_sources
       include: &musl_public_include
-        - port/include
-        - $third_party/arch/aarch64
+        - port/arch/$arch
+        - port/override
+        - port/include/$arch
+        - $third_party/arch/$arch
         - $third_party/arch/generic
         - $third_party/include
       include_first: true

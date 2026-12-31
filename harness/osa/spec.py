@@ -332,15 +332,95 @@ def load_system(path: Path) -> dict:
 THIRD_PARTY_PREFIX = "$third_party/"
 
 
+_ARCH_DIR_ALIASES = {
+    "arm64": "aarch64",
+    "aarch64": "aarch64",
+    "arm": "arm",
+    "armv7a": "arm",
+    "amd64": "x86_64",
+    "x86_64": "x86_64",
+    "x86": "i386",
+    "i386": "i386",
+    "riscv64": "riscv64",
+    "riscv32": "riscv32",
+    "xtensa": "xtensa",
+}
+
+_PATH_VARIABLE_RE = re.compile(
+    r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)"
+)
+# These two are resolved by resolve_component_path itself, not as variables.
+_RESERVED_PATH_PREFIXES = frozenset({"third_party", "cache"})
+
+
+def arch_dir_name(arch: object) -> str:
+    """Map a profile/toolchain arch name to its source-tree directory name."""
+    text = str(arch or "").strip().lower()
+    if not text:
+        return ""
+    return _ARCH_DIR_ALIASES.get(text, text)
+
+
+def expand_path_variables(
+    value: object,
+    *,
+    arch: object | None = None,
+    variables: dict[str, object] | None = None,
+) -> str:
+    """Expand ``$name`` / ``${name}`` placeholders in a component path.
+
+    ``variables`` accepts arbitrary caller-provided names; ``arch`` is a
+    convenience shorthand that is normalized to the source-tree directory
+    name (for example ``arm64`` -> ``aarch64``).  The ``$third_party`` and
+    ``$cache`` prefixes are left intact for resolve_component_path().
+    """
+    tokens: dict[str, str] = {}
+    if variables:
+        for key, item in variables.items():
+            if item is None:
+                continue
+            name = str(key)
+            tokens[name] = (
+                arch_dir_name(item) if name == "arch" else str(item)
+            )
+    if arch is not None and "arch" not in tokens:
+        token = arch_dir_name(arch)
+        if not token:
+            raise RuntimeError(
+                f"path {value!r} uses $arch but no architecture was provided"
+            )
+        tokens["arch"] = token
+
+    def replace(match: re.Match[str]) -> str:
+        name = match.group(1) or match.group(2)
+        if name in _RESERVED_PATH_PREFIXES:
+            return match.group(0)
+        if name not in tokens:
+            raise RuntimeError(
+                f"unresolved path variable ${name} in component path {value!r}"
+            )
+        return tokens[name]
+
+    return _PATH_VARIABLE_RE.sub(replace, str(value))
+
+
 def resolve_component_path(
     root: Path,
     component_dir: Path,
     component: dict,
     value: object,
     progress: Callable[[str], None] | None = None,
+    arch: object | None = None,
+    variables: dict[str, object] | None = None,
 ) -> Path:
-    """Resolve an implementation path, fetching third_party sources lazily."""
-    text = str(value)
+    """Resolve an implementation path, fetching third_party sources lazily.
+
+    Paths may use ``$name`` / ``${name}`` placeholders supplied through
+    ``variables`` (for example ``$target`` or ``$profile``), plus the built-in
+    ``$arch`` which selects the architecture directory name, e.g.
+    ``$third_party/src/setjmp/$arch/setjmp.s``.
+    """
+    text = expand_path_variables(value, arch=arch, variables=variables)
     if text.startswith(THIRD_PARTY_PREFIX):
         from . import thirdparty
 

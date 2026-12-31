@@ -3,7 +3,7 @@
 
 #include <stddef.h>
 
-#define OA_MUSL_SYSCALL_UNHANDLED 0x7fffffffffffffffL
+#define OA_MUSL_SYSCALL_UNHANDLED 0x7fffffffL
 
 long musl_sys_fs(long nr, long a0, long a1, long a2, long a3, long a4, long a5);
 long musl_sys_mm(long nr, long a0, long a1, long a2, long a3, long a4, long a5);

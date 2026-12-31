@@ -1028,27 +1028,27 @@ def _provider_deps(
         if source:
             sources.append(
                 spec.resolve_component_path(
-                    root, provider_dir, provider, source, progress=progress
-                )
+                    root, provider_dir, provider, source, progress=progress,
+                    arch=arch)
             )
         sources.extend(
             spec.resolve_component_path(
-                root, provider_dir, provider, src, progress=progress
-            )
+                root, provider_dir, provider, src, progress=progress,
+                arch=arch)
             for src in user_impl.get("sources") or []
         )
 
     for inc in (user_impl.get("include") or []):
         includes.append(
             spec.resolve_component_path(
-                root, provider_dir, provider, inc, progress=progress
-            )
+                root, provider_dir, provider, inc, progress=progress,
+                arch=arch)
         )
     for inc in (arch_impl.get("include") or []):
         includes.append(
             spec.resolve_component_path(
-                root, provider_dir, provider, inc, progress=progress
-            )
+                root, provider_dir, provider, inc, progress=progress,
+                arch=arch)
         )
     includes.extend(_default_include(provider_dir))
 
@@ -1108,19 +1108,19 @@ def _resolve_user_app(
         component_dir = spec.component_dir(root, str(component_id))
         sources = [
             spec.resolve_component_path(
-                root, component_dir, component, app_source, progress=progress
-            )
+                root, component_dir, component, app_source, progress=progress,
+                arch=arch)
         ]
         sources.extend(
             spec.resolve_component_path(
-                root, component_dir, component, src, progress=progress
-            )
+                root, component_dir, component, src, progress=progress,
+                arch=arch)
             for src in user_impl.get("sources") or []
         )
         includes = [
             spec.resolve_component_path(
-                root, component_dir, component, inc, progress=progress
-            )
+                root, component_dir, component, inc, progress=progress,
+                arch=arch)
             for inc in (user_impl.get("include") or impl.get("include") or [])
         ]
         seen: set[str] = set()
@@ -1139,8 +1139,8 @@ def _resolve_user_app(
             ref_user = ref_impl.get("user") or {}
             for inc in ref_user.get("include") or ref_impl.get("include") or []:
                 includes.append(spec.resolve_component_path(
-                    root, ref_dir, ref_component, inc, progress=progress
-                ))
+                    root, ref_dir, ref_component, inc, progress=progress,
+                    arch=arch))
         sources = _unique(sources)
         includes = _unique(includes)
         if app_id is None:
@@ -1171,11 +1171,11 @@ def _resolve_user_app(
             app_linker = spec.resolve_component_path(
                 root, component_dir, component, linker_value,
                 progress=progress,
-            )
+                arch=arch)
         for archive in user_impl.get("archives") or []:
             app_archives.append(str(spec.resolve_component_path(
-                root, component_dir, component, archive, progress=progress
-            )))
+                root, component_dir, component, archive, progress=progress,
+                arch=arch)))
 
     for source_path in sources:
         if not source_path.is_file():
@@ -1441,6 +1441,7 @@ def _build_arm64_uefi_loader(
     workers: int,
     report_download: Callable[[str], None],
 ) -> tuple[Path | None, str | None]:
+    arch = "arm64"
     clang = _which(env, "clang")
     rust_lld = _find_rust_lld(env)
     if not clang:
@@ -1450,7 +1451,7 @@ def _build_arm64_uefi_loader(
 
     raw_sources = [loader_cfg.get("source")] + list(loader_cfg.get("sources") or [])
     sources = [
-        spec.resolve_component_path(root, boot_dir, boot, src, progress=report_download)
+        spec.resolve_component_path(root, boot_dir, boot, src, progress=report_download, arch=arch)
         for src in raw_sources
         if src
     ]
@@ -1458,7 +1459,7 @@ def _build_arm64_uefi_loader(
     if not sources:
         return None, "boot uefi_loader has no readable source files"
     includes = [
-        spec.resolve_component_path(root, boot_dir, boot, inc, progress=report_download)
+        spec.resolve_component_path(root, boot_dir, boot, inc, progress=report_download, arch=arch)
         for inc in (loader_cfg.get("include") or [])
     ]
     includes.extend(_default_include(boot_dir))
@@ -1810,6 +1811,7 @@ def _build_fingerprint(
     toolchain: dict,
     implementation_name: str,
 ) -> str:
+    arch = (plan.get("platform") or {}).get("arch")
     digest = hashlib.sha256()
 
     def add(tag: str, data: bytes) -> None:
@@ -1887,7 +1889,7 @@ def _build_fingerprint(
             if isinstance(archives, list):
                 for value in archives:
                     path = spec.resolve_component_path(
-                        root, component_dir, component, value
+                        root, component_dir, component, value, arch=arch
                     )
                     archive_paths.add(Path(path).resolve())
             for child in node.values():
@@ -2155,14 +2157,14 @@ def build(
     if not boot_source:
         return _error(f"component {boot_id} has no source for arch={arch}")
     sources.append(
-        spec.resolve_component_path(root, boot_dir, boot, boot_source, progress=report_download)
+        spec.resolve_component_path(root, boot_dir, boot, boot_source, progress=report_download, arch=arch)
     )
     sources.extend(
-        spec.resolve_component_path(root, boot_dir, boot, src, progress=report_download)
+        spec.resolve_component_path(root, boot_dir, boot, src, progress=report_download, arch=arch)
         for src in (boot_arch.get("sources") or boot_impl.get("sources") or [])
     )
     includes.extend(
-        spec.resolve_component_path(root, boot_dir, boot, inc, progress=report_download)
+        spec.resolve_component_path(root, boot_dir, boot, inc, progress=report_download, arch=arch)
         for inc in (boot_arch.get("include") or boot_impl.get("include") or [])
     )
     includes.extend(_default_include(boot_dir))
@@ -2228,14 +2230,14 @@ def build(
             spec.resolve_component_path(
                 root, component_path, component, main_source,
                 progress=report_download,
-            )
+                arch=arch)
         )
         sources.extend(
-            spec.resolve_component_path(root, component_path, component, src, progress=report_download)
+            spec.resolve_component_path(root, component_path, component, src, progress=report_download, arch=arch)
             for src in (arch_build.get("sources") or impl.get("sources") or [])
         )
         includes.extend(
-            spec.resolve_component_path(root, component_path, component, inc, progress=report_download)
+            spec.resolve_component_path(root, component_path, component, inc, progress=report_download, arch=arch)
             for inc in (arch_build.get("include") or impl.get("include") or [])
         )
         includes.extend(_default_include(component_path))
@@ -2255,14 +2257,14 @@ def build(
             runtime,
             runtime_build.get("source", runtime_impl["source"]),
             progress=report_download,
-        )
+            arch=arch)
     )
     sources.extend(
-        spec.resolve_component_path(root, runtime_dir, runtime, src, progress=report_download)
+        spec.resolve_component_path(root, runtime_dir, runtime, src, progress=report_download, arch=arch)
         for src in runtime_build.get("sources") or []
     )
     includes.extend(
-        spec.resolve_component_path(root, runtime_dir, runtime, inc, progress=report_download)
+        spec.resolve_component_path(root, runtime_dir, runtime, inc, progress=report_download, arch=arch)
         for inc in runtime_build.get("include") or []
     )
     includes.extend(_default_include(runtime_dir))
@@ -2343,7 +2345,7 @@ def build(
         for inc in (runtime_user.get("include")
                     or (runtime_impl or {}).get("include") or []):
             user_includes.append(
-                spec.resolve_component_path(root, runtime_dir, runtime, inc, progress=report_download)
+                spec.resolve_component_path(root, runtime_dir, runtime, inc, progress=report_download, arch=arch)
             )
         user_includes.extend(_default_include(runtime_dir))
     except Exception:
@@ -2416,19 +2418,19 @@ def build(
         lib_user = impl.get("user") or {}
         for archive in lib_user.get("archives") or impl.get("archives") or []:
             lib_archives.append(Path(spec.resolve_component_path(
-                root, lib_dir, lib, archive, progress=report_download
-            )))
+                root, lib_dir, lib, archive, progress=report_download,
+                arch=arch)))
         if user_crt0_path is None and lib_user.get("crt0"):
             user_crt0_path = lib_dir / lib_user["crt0"]
         if user_ld_path is None and lib_user.get("linker"):
             user_ld_path = lib_dir / lib_user["linker"]
         public_includes = [
-            spec.resolve_component_path(root, lib_dir, lib, inc, progress=report_download)
+            spec.resolve_component_path(root, lib_dir, lib, inc, progress=report_download, arch=arch)
             for inc in lib_user.get("include") or []
         ]
         public_includes.extend(_default_include(lib_dir))
         private_includes = [
-            spec.resolve_component_path(root, lib_dir, lib, inc, progress=report_download)
+            spec.resolve_component_path(root, lib_dir, lib, inc, progress=report_download, arch=arch)
             for inc in impl.get("include") or []
         ]
         lib_includes = private_includes + public_includes
@@ -2443,10 +2445,10 @@ def build(
             spec.resolve_component_path(
                 root, lib_dir, lib, impl["source"],
                 progress=report_download,
-            )
+                arch=arch)
         ]
         lib_sources.extend(
-            spec.resolve_component_path(root, lib_dir, lib, src, progress=report_download)
+            spec.resolve_component_path(root, lib_dir, lib, src, progress=report_download, arch=arch)
             for src in (impl.get("sources") or lib_user.get("sources") or [])
         )
         lib_command_includes = _unique(lib_includes + user_includes)

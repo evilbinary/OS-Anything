@@ -1122,7 +1122,11 @@ long musl_sys_proc(long nr, long a0, long a1, long a2, long a3,
         }
         memset(u, 0, sizeof(*u));
         const char *vals[5] = {"OS-Anything", g_musl_hostname, "0.1", "0.1",
+#if defined(__x86_64__) || defined(_M_X64)
+                               "x86_64"};
+#else
                                "aarch64"};
+#endif
         size_t caps[5] = {
             sizeof(u->sysname), sizeof(u->nodename), sizeof(u->release),
             sizeof(u->version), sizeof(u->machine)

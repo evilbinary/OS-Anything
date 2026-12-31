@@ -34,5 +34,14 @@ long oa_syscall6(long nr, long a0, long a1, long a2, long a3, long a4,
     return rc;
 }
 
+long oa_yield(void) {
+    return oa_syscall3(OA_SYS_YIELD, 0, 0, 0);
+}
+
+/* Signal delivery uses the raw entry to avoid re-entering signal checks. */
+static long oa_syscall3_raw(long nr, long a0, long a1, long a2) {
+    return sim_syscall_trap((unsigned int)nr, a0, a1, a2, 0, 0, 0);
+}
+
 #define OA_SYSCALL_BACKEND_EXTERNAL 1
 #include "../../syscall/src/syscall.c"

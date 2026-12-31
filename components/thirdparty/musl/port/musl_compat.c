@@ -358,10 +358,19 @@ int __oa_musl_bind_main_tls(void *tcb) {
     return 0;
 }
 
+#if defined(__x86_64__) || defined(_M_X64)
+uintptr_t __oa_musl_tp;
+
+int __set_thread_area(void *p) {
+    __oa_musl_tp = (uintptr_t)p;
+    return 0;
+}
+#else
 int __set_thread_area(void *p) {
     __asm__ volatile("msr tpidr_el0, %0" : : "r"(p));
     return 0;
 }
+#endif
 
 int __clone(int (*func)(void *), void *stack, int flags, void *arg, ...) {
     (void)flags;
@@ -405,6 +414,22 @@ void __unmapself_finish(void *base, unsigned long size) {
     }
 }
 
+#if defined(__x86_64__) || defined(_M_X64)
+void __unmapself(void *base, size_t size) {
+    (void)base;
+    (void)size;
+    __oa_musl_clear_child_tid();
+    for (;;) {
+        (void)oa_exit(0);
+    }
+}
+
+extern void oa_sig_async_dispatch(void);
+
+void oa_sig_async_trampoline(void) {
+    oa_sig_async_dispatch();
+}
+#else
 __asm__(
     ".text\n"
     ".global __unmapself\n"
@@ -457,3 +482,4 @@ __asm__(
     "    b .\n"
     ".size oa_sig_async_trampoline, .-oa_sig_async_trampoline\n"
 );
+#endif

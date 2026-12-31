@@ -223,6 +223,10 @@ def _host_component_sources(
     implementation_name: str,
     arch: str,
 ) -> tuple[list[Path], list[Path]]:
+    def resolve(rel: object) -> Path:
+        text = spec.expand_path_variables(rel, arch=arch)
+        return (comp_dir / text).resolve()
+
     impls = doc.get("implementations") or {}
     name = implementation_name
     if name == "default" and "host" in impls:
@@ -232,7 +236,7 @@ def _host_component_sources(
     sources: list[Path] = []
     main_source = arch_impl.get("source") or impl.get("source")
     if main_source:
-        sources.append((comp_dir / main_source).resolve())
+        sources.append(resolve(main_source))
     source_list = arch_impl.get("sources")
     if source_list is None:
         source_list = impl.get("sources") or []
@@ -250,7 +254,7 @@ def _host_component_sources(
         if isinstance(arch_platform_sources, dict):
             source_list.extend(arch_platform_sources.get(platform_key) or [])
     for rel in source_list:
-        sources.append((comp_dir / rel).resolve())
+        sources.append(resolve(rel))
     includes: list[Path] = []
     default_include = comp_dir / "include"
     if default_include.is_dir():
@@ -259,7 +263,9 @@ def _host_component_sources(
         *(impl.get("include") or []),
         *(arch_impl.get("include") or []),
     ]:
-        includes.append((comp_dir / rel).resolve())
+        inc = resolve(rel)
+        if inc.is_dir():
+            includes.append(inc)
     return sources, includes
 
 
@@ -335,6 +341,8 @@ def _elf_module_tools(env: dict) -> dict:
         "-fno-pie",
         "-O2",
         "-fno-strict-aliasing",
+        "-D_POSIX_C_SOURCE=200809L",
+        "-D_XOPEN_SOURCE=700",
     ]
     if os.name == "nt":
         if not clang or not lld:
@@ -384,6 +392,16 @@ def _elf_module_tools(env: dict) -> dict:
         "compile": flags,
         "link": [cc, "-nostdlib", "-no-pie"],
     }
+
+
+def _write_response_file(path: Path, args: list[str]) -> None:
+    lines: list[str] = []
+    for arg in args:
+        text = str(arg).replace("\\", "/")
+        if any(ch.isspace() for ch in text) or '"' in text:
+            text = '"' + text.replace('"', '\\"') + '"'
+        lines.append(text)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def _write_linker_script(path: Path, base: int) -> None:
@@ -610,10 +628,13 @@ def build(
     ]:
         module_includes.append((libuser_dir / rel).resolve())
     runtime_c_dir = (root / "components" / "runtime" / "runtime-c").resolve()
-    lib_sources += [
-        (runtime_c_dir / "src" / "memory.c").resolve(),
-        (runtime_c_dir / "src" / "string.c").resolve(),
-    ]
+    if "musl" not in [
+        str(lib_id) for lib_id in spec.resolve_user_libs(build_cfg)
+    ]:
+        lib_sources += [
+            (runtime_c_dir / "src" / "memory.c").resolve(),
+            (runtime_c_dir / "src" / "string.c").resolve(),
+        ]
     module_includes = list(dict.fromkeys(module_includes))
 
     def make_compile_job(
@@ -627,7 +648,8 @@ def build(
     ) -> compile_pool.CompileJob:
         command = [module_cc, *cflags]
         for inc in includes:
-            command += ["-I", str(inc)]
+            if inc.is_dir():
+                command += ["-I", str(inc)]
         command += [*extra, "-c", str(src), "-o", str(obj)]
         return compile_pool.CompileJob(command, label, error)
 
@@ -693,8 +715,11 @@ def build(
         lib_dir = spec.component_dir(root, lib_id)
         lib_doc = spec.load_component(root, lib_id)
         lib_impls = lib_doc.get("implementations") or {}
+        lib_impl_name = implementation_name
+        if lib_impl_name == "default" and "host" in lib_impls:
+            lib_impl_name = "host"
         lib_impl = (
-            lib_impls.get(implementation_name)
+            lib_impls.get(lib_impl_name)
             or lib_impls.get("default")
             or {}
         )
@@ -721,7 +746,7 @@ def build(
                     lib_doc,
                     rel,
                     progress=resolve_download,
-                ).resolve()
+                    arch=arch).resolve()
             )
         if (lib_dir / "include").is_dir():
             public_includes.append((lib_dir / "include").resolve())
@@ -734,13 +759,18 @@ def build(
                     lib_doc,
                     rel,
                     progress=resolve_download,
-                ).resolve()
+                    arch=arch).resolve()
             )
-        for inc in public_includes:
-            if inc not in module_includes:
-                module_includes.append(inc)
+        if lib_user.get("include_first"):
+            for inc in reversed(public_includes):
+                if inc not in module_includes:
+                    module_includes.insert(0, inc)
+        else:
+            for inc in public_includes:
+                if inc not in module_includes:
+                    module_includes.append(inc)
         lib_compile_includes = list(
-            dict.fromkeys([*module_includes, *private_includes])
+            dict.fromkeys([*private_includes, *module_includes])
         )
         lib_ident = _host_ident(lib_id)
         for idx, rel in enumerate(lib_rel_sources):
@@ -750,7 +780,7 @@ def build(
                 lib_doc,
                 rel,
                 progress=resolve_download,
-            ).resolve()
+                arch=arch).resolve()
             if not src.is_file():
                 return finish_error(f"user lib {lib_id}: source not found: {src}")
             obj = modules_dir / f"lib-{lib_ident}-{idx:03d}-{src.stem}.o"
@@ -794,11 +824,17 @@ def build(
             *(impl.get("include") or []),
             *(user_impl.get("include") or []),
         ]:
-            app_includes.append((comp_dir / rel).resolve())
+            inc = spec.resolve_component_path(
+                root, comp_dir, doc, rel, arch=arch
+            ).resolve()
+            if inc.is_dir():
+                app_includes.append(inc)
         if (comp_dir / "include").is_dir():
             app_includes.append((comp_dir / "include").resolve())
         for rel in app_sources:
-            src = (comp_dir / str(rel)).resolve()
+            src = spec.resolve_component_path(
+                root, comp_dir, doc, rel, arch=arch
+            ).resolve()
             if not src.is_file():
                 return finish_error(f"user app {app_id}: source not found: {src}")
             obj = modules_dir / f"app-{ident}-{src.stem}.o"
@@ -821,7 +857,12 @@ def build(
             "/* Generated user ELF entry. */\n"
             '#include "libuser.h"\n'
             f"extern int oa_app_{ident}_main(int, char **, char **);\n"
+            "extern void __oa_musl_init(long, char **, char **)\n"
+            "    __attribute__((__weak__));\n"
             "void oa_sim_entry(int argc, char **argv, char **envp) {\n"
+            "    if (__oa_musl_init) {\n"
+            "        __oa_musl_init(argc, argv, envp);\n"
+            "    }\n"
             f"    int rc = oa_app_{ident}_main(argc, argv, envp);\n"
             "    oa_exit(rc);\n"
             "}\n",
@@ -886,9 +927,20 @@ def build(
         if not _link_cache_hit(elf_path, marker, signature, link_inputs):
             if elf_path.exists():
                 elf_path.unlink()
-            log.append("$ " + " ".join(shlex.quote(part) for part in link_cmd))
+            rsp_path = elf_path.with_suffix(".rsp")
+            _write_response_file(rsp_path, [str(path) for path in link_objects])
+            run_cmd = [*module_tools["link"]]
+            if module_tools["mode"] == "lld":
+                run_cmd += ["-T", str(script), "-o", str(elf_path)]
+            else:
+                run_cmd += [f"-Wl,-T,{script}", "-o", str(elf_path)]
+            run_cmd.append(f"@{rsp_path}")
+            log.append(
+                "$ " + " ".join(shlex.quote(part) for part in run_cmd)
+                + f"  # {len(link_objects)} objects via response file"
+            )
             proc = subprocess.run(
-                link_cmd,
+                run_cmd,
                 cwd=build_dir,
                 env=env,
                 capture_output=True,
@@ -1092,9 +1144,20 @@ def build(
     if not _link_cache_hit(binary, link_marker, link_signature, objects):
         if binary.exists():
             binary.unlink()
-        log.append("$ " + " ".join(shlex.quote(part) for part in link_cmd))
+        if len(" ".join(link_cmd)) > 16000:
+            rsp_path = build_dir / "sim-link.rsp"
+            _write_response_file(rsp_path, [str(obj) for obj in objects])
+            run_cmd = [
+                host_cc,
+                f"@{rsp_path}",
+                *link_cmd[1 + len(objects):],
+            ]
+            log.append("$ " + " ".join(shlex.quote(part) for part in run_cmd))
+        else:
+            run_cmd = link_cmd
+            log.append("$ " + " ".join(shlex.quote(part) for part in run_cmd))
         proc = subprocess.run(
-            link_cmd,
+            run_cmd,
             cwd=build_dir,
             env=env,
             capture_output=True,
