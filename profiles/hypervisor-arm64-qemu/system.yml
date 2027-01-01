@@ -1,0 +1,56 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2027-01-01
+
+apiVersion: osa/v0
+kind: System
+metadata:
+  name: hypervisor-arm64-qemu
+  version: 0.1.0
+  channel: edge
+  description: "独立 AArch64 EL2 Type-1 hypervisor（QEMU virt）：stage-2 隔离并通过最小 PSCI 启动 Linux arm64 guest。"
+  author: "evilbinary <rootntsd@gmail.com>"
+  license: Apache-2.0
+
+family: hypervisor@0.1
+target: qemu
+platform: arm64-virt-hypervisor-qemu
+toolchain: aarch64-none-elf
+
+verify:
+  kind: image
+  timeout: 120
+  expect:
+    - "[hyp] EL2 boot"
+    - "[hyp] stage2 ready"
+    - "[hyp] jumping to linux"
+    - "Linux version"
+    - "[guest] init"
+    - "[guest] Linux userspace ok"
+    - "[guest] shell ready"
+
+components:
+  hypervisor: hypervisor-arm64@0.1.0
+
+build:
+  user_backend: none
+
+run:
+  machine: "virt,virtualization=on,gic-version=3"
+  cpu: cortex-a57
+  memory: 1G
+  kernel: firmware.elf
+  serial: stdio
+  display: none
+  extra_args:
+    - "-device"
+    - "loader,file=@DIR@/guest/Image,addr=0x40200000,force-raw=on"
+    - "-device"
+    - "loader,file=@DIR@/guest/initramfs.cpio.gz,addr=0x44000000,force-raw=on"
+    - "-device"
+    - "loader,file=@DIR@/guest/guest.dtb,addr=0x43F00000,force-raw=on"
+    - "-semihosting-config"
+    - "enable=on,target=native"
+    - "-smp"
+    - "1"

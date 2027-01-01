@@ -1,0 +1,40 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2027-01-01
+
+apiVersion: osa/v0
+kind: Component
+id: boot-hypervisor-arm64
+role: boot
+version: 0.1.0
+status: experimental
+description: "QEMU virt AArch64 EL2 启动入口：保存 DTB、设置 EL2 栈、清 BSS 并跳转 hypervisor_main。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: []
+requires: []
+
+architectures: [arm64]
+entry: elf
+topologies: [combined]
+firmware: baremetal
+artifacts: [firmware.elf]
+
+compatibility:
+  families: [hypervisor]
+  domain: kernel
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/startup.S
+    description: QEMU virt AArch64 EL2 入口与 linker script
+    kind: arm64-virt
+    arm64:
+      linker: linker.ld
+      no_template: true

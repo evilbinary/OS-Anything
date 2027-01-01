@@ -1,0 +1,41 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2027-01-01
+
+apiVersion: osa/v0
+kind: Platform
+id: arm64-virt-hypervisor-qemu
+version: 0.1.0
+description: "ARM64 QEMU virt 虚拟化平台：EL2 hypervisor、GICv3、PL011 与通用 timer，用于运行 Linux guest。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+arch: arm64
+firmware: baremetal
+boot: boot-hypervisor-arm64
+acpi: false
+dtb: true
+homepage: https://github.com/evilbinary/OS-Anything
+board:
+  vendor: QEMU
+  model: virt ARM64 virtualization
+  soc: QEMU virt
+  firmware: QEMU
+cpu:
+  model: cortex-a57
+  isa: armv8a
+  cores: 1
+  clock: virtual
+  smp: false
+memory:
+  default: 1GiB
+devices:
+  - match: mmio:0x09000000
+    driver: uart-pl011
+    note: PL011 UART
+  - match: "dt:arm,gic-v3"
+    driver: gic-v3
+    note: GICv3 distributor/redistributor
+  - match: "dt:arm,armv8-timer"
+    driver: timer-arm-generic
+    note: ARM generic timer

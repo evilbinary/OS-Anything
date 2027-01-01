@@ -7,25 +7,25 @@ apiVersion: osa/v0
 kind: SystemFamily
 id: hypervisor
 version: 0.1.0
-status: planned
-description: "在虚拟化层运行多个客户机的 hypervisor family。"
+status: experimental
+description: "在虚拟化层运行客户机的 hypervisor family：当前实现为独立 AArch64 EL2 monitor，可启动 Linux arm64 guest。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
-boot: boot-uefi
+boot: boot-hypervisor-arm64
 abi: vm-exit.v1
-targets: [qemu, metal]
+targets: [qemu]
 
 interfaces:
   sched: sched.v1
 
-toolchains: [native]
+toolchains: [aarch64-none-elf]
 
 build:
   kind: vm-image
-  boot: boot-uefi
-  topology: kernel-stub
-  binding: vm
+  boot: boot-hypervisor-arm64
+  topology: combined
+  binding: direct
   delivery: module
 
 constraints:
