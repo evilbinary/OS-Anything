@@ -5,6 +5,19 @@
 
 ---
 
+## 当前实现快照（2026-12-30 同步）
+
+- **规模**：374 components / 79 interfaces / 42 profiles / 24 platforms / 10 toolchains / 11 families（其中 6 个带 teaching seed）。
+- **Family**：`sim`、`baremetal`、`microkernel`、`monolithic`、`unikernel`、`wasm` 均已落到可构建 profile；`sim` 为 stable，其余 5 个为 experimental；`exokernel`、`rtos`、`multikernel`、`hypervisor`、`distributed` 仍是 planned 契约。
+- **QEMU 已验证链路**：`arm64-qemu`（baremetal + POSIX shell，含 lwIP DHCP/ICMP ping）、`arm64-microkernel-qemu`、`lib-arm64-microkernel-qemu`、`sc8280xp-microkernel-qemu`（EDK2/UEFI 引导 + 完整桌面）、`mono-musl-qemu` / `mono-posix-qemu` / `mono-user-qemu` / `process-mt-qemu` / `thread-qemu`、`yllm-mono-qemu`（monolithic 跑真实 TinyLlama）、`learning-os-qemu`（unikernel UEFI）。
+- **metal / 固件镜像**：`firmware-image` 构建器已支持多架构 QEMU 与 metal 镜像（UEFI PE/COFF、SD 卡镜像、裸机固件等）；`sc8280xp-microkernel` 产出 `BOOTAA64.EFI + kernel.elf`，`luckfox-pico-mini-microkernel` 与 `t113-s3-microkernel` 已通过 `osa flash` 实机烧录/串口验证，另有 `rpi5`、`rk3568-z96a`、`esp32-c3-watch`、`esp32-camera` 等板级 profile。各板验证程度见对应 README 与 `docs/BOARD_BRINGUP.md`。
+- **音频与媒体**：SC8280XP 已接入 `audio.v1` / `audio-service.v1` 服务栈与 `snd-sc8280xp`；QEMU 微内核 profile 通过 `virtio-snd`（virtio-mmio modern，control/event/TX/RX 队列、48 kHz 立体声 S16_LE、软件音量、drain/stop）接入同一服务栈，并在 `arm64-microkernel-qemu` 上以 QEMU `wav` 后端验证 `sound-test` 与 `mp3-player` 串口播放链路；`mp3-player` 支持 48 kHz 立体声 S16_LE WAV、无头 PCM 与基于 minimp3 的 MP3 解码播放（ID3v2 跳过、44.1/48 kHz 等采样率重采样、单声道转立体声）；并新增 `libpng 1.6.37` 及 cJSON、LZ4、Lua、QuickJS、libjpeg、libwebp、libffi、Pixman、cmocka、libuuid、FreeType、libxml2、Cairo、libevdev、mtdev、libudev、libxkbcommon、Wayland、libinput、ncurses、SDL2/SDL2_image/SDL2_ttf/SDL2_gfx、SDL1/SDL_image/SDL_ttf/SDL_gfx、libfoot/libgpu/libdrm、wayland-protocols、libetk、libxcrypt、Mbed TLS、wolfSSL、OpenSSL libcrypto、libunwind/libc++abi/libc++ 等 ymake 静态库（参考 YiYiYa eggs 移植），以及固定上游 tarball 交叉构建的最小静态 CPython 3.11.9 运行时与完整 FFmpeg 4.4.3 静态运行时（libavcodec/libavformat/libavutil/libswscale/libswresample，保留默认全部内置 codec/format/protocol 与 network，EL0 socket 暂以 ENOSYS stub 占位）；同时接入 musl 上游 `ldso/dynlink.c` 支持 EL0 `dlopen`/`dlsym`/`DT_NEEDED`/动态 TLS 共享库，并将 `oa_execve`/shell 的 ELF 读取改为按文件大小动态 mmap（可执行 >2 MiB ELF）；`png-test`、`thirdparty-test`、`thirdparty-gfx-test`、`thirdparty-input-test`、`thirdparty-term-test`、`sdl2-test`、`sdl-test`、`libdrm-test`、`wayland-protocols-test`、`etk-test`、`libxcrypt-test`、`mbedtls-test`、`wolfssl-test`、`openssl-test`、`dynlib-test`、`exec-size-test`、`libcxx-test`、`python-test`、`ffmpeg-test` 在专门的 `lib-arm64-microkernel-qemu` profile 上完成 EL0 端到端验证（当前 285/285）；SDL1 测试通过组件级 `include_from` 与独立归档链接，与 SDL2 共用同一镜像但互不干扰符号；libdrm-test 验证 libdrm 设备枚举/版本/能力查询并链接 libfoot/libgpu 归档；wayland-protocols-test 验证 xdg-shell/presentation-time 生成协议元数据，etk-test 验证 libetk canvas 像素与按钮控件绘制；libxcrypt-test 验证 SHA-512 crypt($6$) 生成与口令校验；mbedtls-test/wolfssl-test 分别验证 SHA-256 与 AES-GCM，openssl-test 验证 OpenSSL 3.5.9 libcrypto 的 SHA-256 与 AES-256-GCM；ffmpeg-test 验证完整 FFmpeg 4.4.3 静态库的 codec/容器/协议表、WAV 解封装+PCM 解码、swresample 与 swscale。
+- **显示/UI**：`display-sim` 用户态 `display.v1` 驱动 + host 窗口 presenter；`lvgl` / `yui` / `ewokos-desktop` 已接入 host/QEMU 验证；SC8280XP 上跑通 xserver + ewokos-nsh 桌面。
+- **Hub 分发**：`osa package` / `osa hub` / `osa hub verify` / `osa hub index` / `osa install` 已实现本地源码包和系统二进制发布包打包（`osa package --system <profile> --binary`）、sha256 校验、目录搜索与安装；`hub/` 子模块托管 250+ 源码包、`hub/binaries/` 二进制包和静态目录站点。远程市场、签名与评分生态仍在演进。
+- **Web/WASM**：`osa build/run --system musl-sim-web` 将真实 musl 1.2.5 + `libuser/backend/wasm` + `musl-test` / `ping-musl`（lwIP loopback）编译为 `wasm-bundle`，输出可直接静态托管的浏览器终端（`out/musl-sim-web/0.1.0/host/web/index.html`），并支持 `--interactive` 启动本地预览、`osa verify-system` / Node `run.cjs` 校验 boot script；`osa package --system musl-sim-web --binary` 可发布 web 二进制包。
+
+---
+
 ## 1. 当前规模
 
 | 项目 | 数量 / 状态 |
