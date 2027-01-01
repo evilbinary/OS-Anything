@@ -961,12 +961,22 @@ def _package_system_binary(
             output.mkdir(parents=True, exist_ok=True)
         bundle_root = output
 
+    online_dir: Path | None = None
+    if artifact_kind == "web":
+        resolved_output = Path(output).resolve()
+        if resolved_output.parent.name == "binaries":
+            hub_root = resolved_output.parent.parent
+            online_dir = hub_root / "online" / f"{name}-{version}"
+
     digest = ""
     checksum_path = None
     try:
         payload_files, executable, entrypoint = _copy_binary_artifact(
             artifact_kind, artifact_dir, bundle_root, artifact_manifest
         )
+        online_rel = ""
+        if online_dir is not None:
+            online_rel = f"online/{name}-{version}/{entrypoint or 'index.html'}"
         if artifact_kind == "sim":
             run_hint = (
                 f"{entrypoint} --interactive" if entrypoint else "./sim --interactive"
@@ -995,6 +1005,7 @@ def _package_system_binary(
             "artifact": artifact_kind,
             "entrypoint": entrypoint,
             "run": run_hint,
+            "online": online_rel,
             "manifest": "manifest.yml",
             "profile": profile_posix,
             "source_path": (
@@ -1019,6 +1030,11 @@ def _package_system_binary(
                 for p in bundle_root.rglob("*")
                 if p.is_file()
             )
+        if online_dir is not None:
+            if online_dir.exists():
+                shutil.rmtree(online_dir)
+            online_dir.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(bundle_root, online_dir)
         package_path = output.resolve()
     except Exception:
         if kind and output.exists():
@@ -1054,6 +1070,7 @@ def _package_system_binary(
         "artifact": artifact_kind,
         "entrypoint": entrypoint,
         "run": run_hint,
+        "online": online_rel,
         "profile": profile_posix,
         "source_path": (
             Path(profile_posix).parent.as_posix() if profile_posix else ""

@@ -423,6 +423,7 @@ def list_packages(root: Path, hub_dir: Path | None = None) -> list[dict]:
             "arch": meta.get("arch") or "",
             "artifact": meta.get("artifact") or "",
             "entrypoint": meta.get("entrypoint") or "",
+            "online": meta.get("online") or "",
             "size": path.stat().st_size if is_file else sum(
                 p.stat().st_size for p in path.rglob("*") if p.is_file()
             ),
@@ -771,6 +772,7 @@ def _read_binary_doc(path: Path) -> dict | None:
         "artifact": artifact,
         "entrypoint": entrypoint,
         "run": str(doc.get("run") or entrypoint),
+        "online": str(doc.get("online") or ""),
         "profile": str(doc.get("profile") or ""),
         "source_path": str(doc.get("source_path") or ""),
     }
@@ -790,6 +792,23 @@ def _binary_sources(hub_dir: Path) -> list[tuple[Path, dict]]:
         if meta:
             out.append((entry, meta))
     return out
+
+
+def _binary_online_url(hub_dir: Path, meta: dict) -> str:
+    online = str(meta.get("online") or "").strip()
+    if online:
+        return online
+    if str(meta.get("artifact") or "") != "web":
+        return ""
+    system = str(meta.get("system") or meta.get("name") or "").strip()
+    version = str(meta.get("version") or "0.0.0").strip()
+    entrypoint = str(meta.get("entrypoint") or "index.html").strip() or "index.html"
+    if not system:
+        return ""
+    candidate = Path(hub_dir) / "online" / f"{system}-{version}" / entrypoint
+    if candidate.is_file():
+        return f"online/{system}-{version}/{entrypoint}"
+    return ""
 
 
 def _binary_index_entry(path: Path, hub_dir: Path, meta: dict) -> dict:
@@ -821,6 +840,7 @@ def _binary_index_entry(path: Path, hub_dir: Path, meta: dict) -> dict:
         "artifact": meta.get("artifact") or "",
         "entrypoint": meta.get("entrypoint") or "",
         "run": meta.get("run") or meta.get("entrypoint") or "",
+        "online": _binary_online_url(hub_dir, meta),
         "profile": meta.get("profile") or "",
         "source_path": meta.get("source_path") or "",
         "size": size,
@@ -1073,6 +1093,12 @@ def build_index(
                 matched.add(str(binary.get("package") or ""))
         matches.sort(key=lambda item: str(item.get("package") or ""))
         entry["binaries"] = matches
+        online = next(
+            (str(b.get("online") or "") for b in matches if b.get("online")),
+            "",
+        )
+        if online:
+            entry["online"] = online
     for binary in binary_entries:
         if str(binary.get("package") or "") in matched:
             continue
@@ -1096,6 +1122,7 @@ def build_index(
             "previews": [],
             "result": binary.get("result"),
             "binaries": [binary],
+            "online": binary.get("online") or "",
             "binary_only": True,
             "ok": bool(binary.get("checksum_ok")),
             "target": binary.get("target") or "",

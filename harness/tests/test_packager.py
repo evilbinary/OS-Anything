@@ -993,6 +993,24 @@ class PackagerTest(unittest.TestCase):
             self.assertIn(f"{root_name}/apps/musl-test.wasm", names)
             self.assertIn("artifact: web", binary_yml)
             self.assertIn("entrypoint: index.html", binary_yml)
+            self.assertIn("online: online/demo-web-0.1.0/index.html", binary_yml)
+            self.assertEqual(
+                packaged["online"], "online/demo-web-0.1.0/index.html"
+            )
+            online_index = (
+                tmp / "hub" / "online" / "demo-web-0.1.0" / "index.html"
+            )
+            self.assertTrue(online_index.is_file())
+            self.assertTrue(
+                (
+                    tmp
+                    / "hub"
+                    / "online"
+                    / "demo-web-0.1.0"
+                    / "apps"
+                    / "musl-test.wasm"
+                ).is_file()
+            )
 
             index = hub.build_index(tmp, hub_dir=tmp / "hub")
             entry = index["packages"][0]
@@ -1001,6 +1019,8 @@ class PackagerTest(unittest.TestCase):
             self.assertEqual(binary["artifact"], "web")
             self.assertEqual(binary["entrypoint"], "index.html")
             self.assertEqual(binary["arch"], "wasm32")
+            self.assertEqual(binary["online"], "online/demo-web-0.1.0/index.html")
+            self.assertEqual(entry["online"], "online/demo-web-0.1.0/index.html")
 
     def test_reproducible_archives_and_checksum(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
