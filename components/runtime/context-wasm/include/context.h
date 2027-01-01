@@ -109,7 +109,7 @@ void context_frame_init_kernel(void *frame, oa_context_entry_t entry,
 void context_frame_init_user(void *frame, oa_context_entry_t entry,
                              void *arg, void *user_stack_top);
 
-/* WebAssembly scheduler helpers used by exception-wasm. */
+/* WebAssembly scheduler helpers used by exception-wasm and posix-proc. */
 int context_wasm_is_user(oa_context_t ctx);
 int context_wasm_user_mode(oa_context_t ctx);
 void context_wasm_mark_started(oa_context_t ctx);
@@ -118,5 +118,8 @@ unsigned long context_wasm_pc(oa_context_t ctx);
 int context_wasm_argc(oa_context_t ctx);
 char **context_wasm_argv(oa_context_t ctx);
 char **context_wasm_envp(oa_context_t ctx);
+void context_wasm_run(void);
+void context_wasm_note_handoff_result(unsigned long value);
+int context_wasm_take_handoff_result(unsigned long *out);
 
 #endif

@@ -43,32 +43,6 @@ unsigned long exception_esr(void) {
     return 0;
 }
 
-static void oa_wasm_run_pid(int pid) {
-    (void)pid;
-    for (;;) {
-        oa_context_t ctx = context_current();
-        if (!ctx) {
-            return;
-        }
-        if (!context_wasm_is_user(ctx)) {
-            return;
-        }
-        context_wasm_mark_started(ctx);
-        unsigned long pc = context_wasm_pc(ctx);
-        int argc = context_wasm_argc(ctx);
-        char **argv = context_wasm_argv(ctx);
-        char **envp = context_wasm_envp(ctx);
-        int reason = oa_wasm_call_protected((void *)(unsigned long)pc, argc,
-                                            argv, envp);
-        if (reason == 1) {
-            /* exec: frame PC/args were replaced by posix_proc_exec_elf. */
-            context_wasm_prepare_exec(ctx);
-            continue;
-        }
-        return;
-    }
-}
-
 void oa_wasm_record_console_wait(void) {
     int pid = process_current();
     if (pid > 0) {
@@ -82,7 +56,7 @@ int oa_wasm_resume_console(void) {
         return 0;
     }
     g_console_wait_pid = 0;
-    oa_wasm_run_pid(pid);
+    context_wasm_run();
     return 0;
 }
 
@@ -100,7 +74,7 @@ int exception_irq_enable(void) {
     }
     int next = sched_pick_pid(0, pids, count);
     if (next > 0 && process_set_current((oa_pid_t)next) == 0) {
-        oa_wasm_run_pid(next);
+        context_wasm_run();
     }
     return 0;
 }
@@ -181,10 +155,19 @@ long oa_wasm_syscall_trap(unsigned int nr, long a0, long a1, long a2,
         }
         smp_unlock();
         if (exiting) {
+            /* The C++ unwind runtime may issue libc syscalls after the
+             * scheduler switched back to the parent; preserve the parent's
+             * waiter result across that unwind. */
+            unsigned long result = 0;
+            context_get_reg(next, OA_CONTEXT_REG_RETURN, &result);
+            context_wasm_note_handoff_result(result);
             oa_wasm_unwind(0);
         }
-        int next_pid = process_current();
-        oa_wasm_run_pid(next_pid);
+        context_wasm_run();
+        unsigned long handoff = 0;
+        if (context_wasm_take_handoff_result(&handoff)) {
+            context_set_reg(self, OA_CONTEXT_REG_RETURN, handoff);
+        }
         unsigned long value = 0;
         context_get_reg(self, OA_CONTEXT_REG_RETURN, &value);
         return (long)value;

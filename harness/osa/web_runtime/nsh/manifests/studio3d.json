@@ -1,0 +1,34 @@
+{
+  "manifestVersion": 1,
+  "id": "com.ewokos.studio3d",
+  "shortId": "studio3d",
+  "name": "Studio 3D",
+  "role": "app",
+  "icon": "studio3d",
+  "category": "graphics",
+  "formFactors": ["desktop", "tablet", "mobile"],
+  "orientation": "any",
+  "launchMode": "singleInstance",
+  "dockOrder": 50,
+  "pinned": false,
+  "accent": "#06b6d4",
+  "window": {
+    "title": "Studio 3D — GPU Subsurface",
+    "width": 1160,
+    "height": 760,
+    "minWidth": 360,
+    "minHeight": 260
+  },
+  "capabilities": {
+    "windows": true,
+    "host": [
+      "ewok.fs.read",
+      "ewok.gpu.info",
+      "ewok.window.setBackdrop",
+      "ewok.subsurface.attach",
+      "ewok.subsurface.cmd",
+      "ewok.subsurface.status",
+      "ewok.subsurface.detach"
+    ]
+  }
+}

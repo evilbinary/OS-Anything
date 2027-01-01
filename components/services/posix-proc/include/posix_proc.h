@@ -13,6 +13,10 @@ int posix_proc_take_exec_pending(void);
 long posix_proc_wait(long pid, long a1, long a2, long a3, long a4, long a5);
 long posix_proc_wait_nohang(long pid, long a1, long a2, long a3, long a4,
                             long a5);
+#if defined(__wasm__)
+int posix_proc_park_current(void);
+int posix_proc_resume_blocked(void);
+#endif
 long posix_proc_spawn(long path, long argv, long envp, long stdin_fd,
                       long stdout_fd, long stderr_fd);
 long posix_proc_execve(long path, long argv, long envp, long a3, long a4,

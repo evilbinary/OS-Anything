@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
   <title>OS-Anything · musl-sim web</title>
   <style>
     :root {
@@ -26,11 +27,12 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 22px;
+      padding: 12px;
     }
     .os-window {
+      position: relative;
       width: min(1080px, 100%);
-      height: min(720px, calc(100vh - 44px));
+      height: min(960px, calc(100vh - 24px));
       min-height: 360px;
       display: flex;
       flex-direction: column;
@@ -39,6 +41,139 @@
       border-radius: 12px;
       overflow: hidden;
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    #display-panel {
+      display: none;
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 0;
+      align-items: stretch;
+      justify-content: stretch;
+      padding: 0;
+      background: #000;
+      overflow: hidden;
+    }
+    #display-panel.visible {
+      display: flex;
+    }
+    #display-panel.osa-nsh-active #display-canvas {
+      display: none;
+    }
+    #display-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      max-width: none;
+      max-height: none;
+      object-fit: fill;
+      image-rendering: auto;
+      border: 0;
+      border-radius: 0;
+      background: #000;
+      cursor: pointer;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #terminal-bar {
+      display: none;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 4px 12px;
+      background: var(--panel-2);
+      border-top: 1px solid var(--border);
+    }
+    .os-window.has-display #terminal-bar {
+      display: flex;
+    }
+    #terminal-bar {
+      gap: 6px;
+    }
+    .badges button,
+    #intro-panel button,
+    #terminal-bar button,
+    #display-fullscreen-exit {
+      border: 1px solid var(--border);
+      background: #0a1017;
+      color: var(--muted);
+      border-radius: 5px;
+      padding: 2px 9px;
+      font: inherit;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .badges button:hover,
+    #intro-panel button:hover,
+    #terminal-bar button:hover,
+    #display-fullscreen-exit:hover {
+      color: var(--text);
+      border-color: var(--accent-dim);
+    }
+    body.os-fullscreen {
+      padding: 0;
+      overflow: hidden;
+    }
+    body.os-fullscreen .os-window,
+    .os-window:fullscreen {
+      width: 100vw;
+      height: 100vh;
+      max-width: none;
+      min-height: 0;
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
+    body.display-fullscreen {
+      padding: 0;
+      overflow: hidden;
+    }
+    body.display-fullscreen .os-window {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      min-height: 0;
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
+    body.display-fullscreen .top-bar,
+    body.display-fullscreen #intro-panel,
+    body.display-fullscreen #terminal-bar,
+    body.display-fullscreen section#terminal {
+      display: none !important;
+    }
+    body.display-fullscreen #display-panel {
+      display: flex;
+      position: fixed;
+      inset: 0;
+      padding: 0;
+      background: #000;
+      z-index: 20;
+    }
+    body.display-fullscreen #display-canvas {
+      width: 100vw;
+      height: 100vh;
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
+    #display-fullscreen-exit {
+      display: none;
+      position: fixed;
+      top: 10px;
+      right: 12px;
+      z-index: 40;
+      opacity: 0.35;
+      transition: opacity 0.15s ease;
+    }
+    body.display-fullscreen #display-fullscreen-exit {
+      display: inline-flex;
+      align-items: center;
+    }
+    #display-fullscreen-exit:hover,
+    #display-fullscreen-exit:focus {
+      opacity: 1;
     }
     header.top-bar {
       display: flex;
@@ -73,10 +208,18 @@
     .chip.ok { color: var(--accent); border-color: var(--accent-dim); }
     .chip.failed { color: var(--error); border-color: #703b37; }
     section#terminal {
-      flex: 1;
+      flex: 1 1 auto;
+      min-height: 0;
       overflow: auto;
       padding: 14px 16px;
       background: linear-gradient(180deg, rgba(17, 24, 33, 0.65), rgba(11, 15, 20, 0.35));
+    }
+    .os-window.has-display:not(.terminal-expanded) section#terminal {
+      display: none;
+    }
+    .os-window.has-display.terminal-expanded section#terminal {
+      flex: 0 0 42%;
+      padding: 10px 16px;
     }
     pre#screen {
       margin: 0;
@@ -86,38 +229,55 @@
       line-height: 1.55;
       font-family: inherit;
     }
-    form#input-bar {
+    #output {
+      white-space: pre-wrap;
+    }
+    #command {
+      display: inline-block;
+      box-sizing: border-box;
+      width: 1ch;
+      min-width: 1ch;
+      height: 1.55em;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      outline: none;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      line-height: 1.55;
+      vertical-align: top;
+      caret-color: var(--accent);
+    }
+    #command:disabled {
+      display: none;
+    }
+    #intro-panel {
+      display: none;
+      position: absolute;
+      top: 46px;
+      right: 14px;
+      z-index: 60;
+      width: min(420px, calc(100% - 28px));
+      padding: 10px 12px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+      font-size: 11px;
+      line-height: 1.55;
+      color: var(--text);
+    }
+    #intro-panel.visible { display: block; }
+    #intro-panel .intro-head {
       display: flex;
       align-items: center;
-      gap: 8px;
-      padding: 8px 14px;
-      background: var(--panel-2);
-      border-top: 1px solid var(--border);
-    }
-    form#input-bar input {
-      flex: 1;
-      min-width: 0;
-      padding: 7px 10px;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      background: #0a1017;
-      color: var(--text);
-      font: inherit;
-      font-size: 13px;
-      outline: none;
-    }
-    form#input-bar input:focus {
-      border-color: var(--accent-dim);
-    }
-    form#input-bar input:disabled {
-      opacity: 0.55;
-    }
-    footer.hint {
-      padding: 6px 14px 8px;
-      font-size: 11px;
+      justify-content: space-between;
+      margin-bottom: 6px;
+      font-size: 12px;
       color: var(--muted);
-      background: var(--panel-2);
     }
+    #intro-panel p { margin: 0; }
   </style>
 </head>
 <body>
@@ -128,34 +288,276 @@
       <span class="badges">
         <span class="chip">wasm32</span>
         <span class="chip" id="status">booting</span>
+        <button id="intro-toggle" type="button" title="系统介绍" aria-pressed="false">介绍</button>
+        <button id="fullscreen-toggle" type="button" title="浏览器全屏运行" aria-pressed="false">全屏</button>
       </span>
     </header>
-    <section id="terminal" aria-label="OS-Anything terminal">
-      <pre id="screen"></pre>
+    <div id="intro-panel" role="dialog" aria-label="系统介绍">
+      <div class="intro-head">
+        <span>系统介绍</span>
+        <button id="intro-close" type="button">关闭</button>
+      </div>
+      <p>单一 wasm 系统模块：复用 kernel-posix/process/posix/vfs 与 musl 1.2.5；boot script 由系统内 sh 从 OAFS2 镜像读取执行，结束后进入交互 shell（oa&gt;）；display.v1 输出可呈现在 canvas 上。</p>
+    </div>
+    <section id="display-panel" aria-label="OS-Anything display">
+      <canvas id="display-canvas" width="1280" height="800"></canvas>
     </section>
-    <form id="input-bar" autocomplete="off">
-      <input id="command" type="text" spellcheck="false" autocomplete="off"
-             placeholder="输入命令后回车（如 musl-test、ping-musl -c 1 127.0.0.1、poweroff）" disabled>
-    </form>
-    <footer class="hint">单一 wasm 系统模块：复用 kernel-posix/process/posix/vfs 与 musl 1.2.5，低层替换为 *-wasm；boot script 由系统内 sh 从 OAFS2 镜像读取执行，结束后进入交互 shell（oa&gt;）。</footer>
+    <div id="terminal-bar">
+      <button id="display-fullscreen-toggle" type="button" title="仅显示桌面（Esc 退出）" aria-pressed="false">桌面全屏</button>
+      <button id="terminal-toggle" type="button" aria-expanded="false">终端</button>
+    </div>
+    <section id="terminal" aria-label="OS-Anything terminal">
+      <pre id="screen"><span id="output"></span><input id="command" type="text"
+        spellcheck="false" autocomplete="off" aria-label="命令输入" disabled></pre>
+    </section>
   </main>
+  <button id="display-fullscreen-exit" type="button" title="退出桌面全屏 (Esc)">退出全屏</button>
   <script src="./config.js"></script>
   <script src="./runtime.js"></script>
+  <script src="./nsh_host.js"></script>
   <script>
     (function () {
       "use strict";
       var config = globalThis.OSA_WEB_CONFIG || {};
-      var screen = document.getElementById("screen");
+      var output = document.getElementById("output");
       var terminal = document.getElementById("terminal");
       var status = document.getElementById("status");
       var title = document.getElementById("title");
-      var form = document.getElementById("input-bar");
       var input = document.getElementById("command");
+      var osWindow = document.querySelector(".os-window");
+      var displayPanel = document.getElementById("display-panel");
+      var displayCanvas = document.getElementById("display-canvas");
+      var displayCtx = displayCanvas ? displayCanvas.getContext("2d") : null;
+      var terminalToggle = document.getElementById("terminal-toggle");
+      var fullscreenToggle = document.getElementById("fullscreen-toggle");
+      var introToggle = document.getElementById("intro-toggle");
+      var introPanel = document.getElementById("intro-panel");
+      var introClose = document.getElementById("intro-close");
+      var displayFullscreenToggle = document.getElementById("display-fullscreen-toggle");
+      var displayFullscreenExit = document.getElementById("display-fullscreen-exit");
+      var body = document.body;
+      var webFullscreenFallback = false;
+      var pointerDown = false;
+      var lastPointerMove = 0;
+      var nshDesktop = null;
+      var nshStarting = false;
+
+      function ensureNshDesktop() {
+        if (!config.nsh_desktop || nshDesktop || nshStarting) return;
+        if (!window.OsaNshDesktop || typeof window.OsaNshDesktop.create !== "function") return;
+        nshStarting = true;
+        window.OsaNshDesktop.create({
+          panel: displayPanel,
+          shell: true,
+          onLog: function () {
+            if (window.console && console.log) console.log.apply(console, arguments);
+          }
+        }).then(function (ctrl) {
+          nshDesktop = ctrl;
+        }).catch(function (err) {
+          if (window.console && console.warn) console.warn("[nsh] desktop shell start failed:", err);
+          return window.OsaNshDesktop.create({
+            panel: displayPanel,
+            shell: false,
+            onLog: function () {
+              if (window.console && console.log) console.log.apply(console, arguments);
+            }
+          }).then(function (ctrl) {
+            nshDesktop = ctrl;
+          }).catch(function (err2) {
+            if (window.console && console.warn) console.warn("[nsh] app host start failed:", err2);
+          });
+        }).then(function () {
+          nshStarting = false;
+        });
+      }
+
+      function canvasPoint(event) {
+        var rect = displayCanvas.getBoundingClientRect();
+        var sx = rect.width > 0 ? displayCanvas.width / rect.width : 1;
+        var sy = rect.height > 0 ? displayCanvas.height / rect.height : 1;
+        var x = Math.floor((event.clientX - rect.left) * sx);
+        var y = Math.floor((event.clientY - rect.top) * sy);
+        if (x < 0) x = 0;
+        if (y < 0) y = 0;
+        if (x >= displayCanvas.width) x = displayCanvas.width - 1;
+        if (y >= displayCanvas.height) y = displayCanvas.height - 1;
+        return { x: x, y: y };
+      }
+
+      function sendPointer(kind, event) {
+        if (!displayCanvas || !session || typeof session.sendPointer !== "function") return;
+        var now = Date.now();
+        if (kind === 2 && now - lastPointerMove < 16) return;
+        if (kind === 2) lastPointerMove = now;
+        var pt = canvasPoint(event);
+        session.sendPointer(kind, pt.x, pt.y, pointerDown ? 1 : 0);
+      }
+
+      function installDisplayInput() {
+        if (!displayCanvas) return;
+        displayCanvas.addEventListener("pointerdown", function (event) {
+          if (event.button !== undefined && event.button !== 0) return;
+          pointerDown = true;
+          if (displayCanvas.setPointerCapture) {
+            try { displayCanvas.setPointerCapture(event.pointerId); } catch (e) {}
+          }
+          sendPointer(0, event);
+          event.preventDefault();
+        });
+        displayCanvas.addEventListener("pointermove", function (event) {
+          sendPointer(2, event);
+        });
+        displayCanvas.addEventListener("pointerup", function (event) {
+          if (!pointerDown) return;
+          pointerDown = false;
+          sendPointer(1, event);
+          event.preventDefault();
+        });
+        displayCanvas.addEventListener("pointercancel", function (event) {
+          if (!pointerDown) return;
+          pointerDown = false;
+          sendPointer(1, event);
+        });
+        displayCanvas.addEventListener("contextmenu", function (event) {
+          event.preventDefault();
+        });
+      }
 
       function append(text) {
         if (!text) return;
-        screen.textContent += text;
+        output.textContent += text;
         terminal.scrollTop = terminal.scrollHeight;
+      }
+      function drawDisplay(frame) {
+        if (!displayCanvas || !displayCtx || !frame || !frame.width || !frame.height) return;
+        if (displayCanvas.width !== frame.width || displayCanvas.height !== frame.height) {
+          displayCanvas.width = frame.width;
+          displayCanvas.height = frame.height;
+        }
+        var image = new ImageData(frame.pixels, frame.width, frame.height);
+        displayCtx.putImageData(image, 0, 0);
+        displayPanel.classList.add("visible");
+        osWindow.classList.add("has-display");
+        ensureNshDesktop();
+      }
+      if (terminalToggle) {
+        terminalToggle.addEventListener("click", function () {
+          var expanded = osWindow.classList.toggle("terminal-expanded");
+          terminalToggle.textContent = expanded ? "收起终端" : "终端";
+          terminalToggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+          if (expanded) terminal.scrollTop = terminal.scrollHeight;
+        });
+      }
+      function nativeFullscreenElement() {
+        return document.fullscreenElement || document.webkitFullscreenElement || null;
+      }
+      function updateWebFullscreenUi() {
+        var active = !!nativeFullscreenElement() || webFullscreenFallback;
+        body.classList.toggle("os-fullscreen", active);
+        if (fullscreenToggle) {
+          fullscreenToggle.textContent = active ? "退出全屏" : "全屏";
+          fullscreenToggle.setAttribute("aria-pressed", active ? "true" : "false");
+        }
+      }
+      function setWebFullscreen(on) {
+        if (on) {
+          var root = document.documentElement;
+          var request = root.requestFullscreen || root.webkitRequestFullscreen;
+          if (request) {
+            try {
+              var pending = request.call(root);
+              if (pending && typeof pending.catch === "function") {
+                pending.catch(function () {
+                  webFullscreenFallback = true;
+                  updateWebFullscreenUi();
+                });
+              }
+            } catch (err) {
+              webFullscreenFallback = true;
+            }
+          } else {
+            webFullscreenFallback = true;
+          }
+        } else {
+          webFullscreenFallback = false;
+          if (nativeFullscreenElement()) {
+            var exit = document.exitFullscreen || document.webkitExitFullscreen;
+            if (exit) {
+              try {
+                var done = exit.call(document);
+                if (done && typeof done.catch === "function") done.catch(function () {});
+              } catch (err) {}
+            }
+          }
+        }
+        updateWebFullscreenUi();
+      }
+      function setIntroOpen(on) {
+        if (!introPanel) return;
+        introPanel.classList.toggle("visible", on);
+        if (introToggle) {
+          introToggle.textContent = on ? "收起介绍" : "介绍";
+          introToggle.setAttribute("aria-pressed", on ? "true" : "false");
+        }
+      }
+      function setDisplayFullscreen(on) {
+        if (on && !osWindow.classList.contains("has-display")) return;
+        if (on) setIntroOpen(false);
+        body.classList.toggle("display-fullscreen", on);
+        if (on) pointerDown = false;
+        if (displayFullscreenToggle) {
+          displayFullscreenToggle.textContent = on ? "退出桌面全屏" : "桌面全屏";
+          displayFullscreenToggle.setAttribute("aria-pressed", on ? "true" : "false");
+        }
+      }
+      if (introToggle) {
+        introToggle.addEventListener("click", function (event) {
+          event.stopPropagation();
+          setIntroOpen(!introPanel.classList.contains("visible"));
+        });
+      }
+      if (introClose) {
+        introClose.addEventListener("click", function () {
+          setIntroOpen(false);
+        });
+      }
+      document.addEventListener("pointerdown", function (event) {
+        if (!introPanel || !introPanel.classList.contains("visible")) return;
+        if (introPanel.contains(event.target)) return;
+        if (introToggle && introToggle.contains(event.target)) return;
+        setIntroOpen(false);
+      });
+      if (fullscreenToggle) {
+        fullscreenToggle.addEventListener("click", function () {
+          setWebFullscreen(!body.classList.contains("os-fullscreen"));
+        });
+      }
+      if (displayFullscreenToggle) {
+        displayFullscreenToggle.addEventListener("click", function () {
+          setDisplayFullscreen(!body.classList.contains("display-fullscreen"));
+        });
+      }
+      if (displayFullscreenExit) {
+        displayFullscreenExit.addEventListener("click", function () {
+          setDisplayFullscreen(false);
+        });
+      }
+      document.addEventListener("fullscreenchange", updateWebFullscreenUi);
+      document.addEventListener("webkitfullscreenchange", updateWebFullscreenUi);
+      document.addEventListener("keydown", function (event) {
+        if (event.key !== "Escape") return;
+        if (body.classList.contains("display-fullscreen")) {
+          setDisplayFullscreen(false);
+          event.preventDefault();
+        } else if (introPanel && introPanel.classList.contains("visible")) {
+          setIntroOpen(false);
+        } else if (webFullscreenFallback) {
+          setWebFullscreen(false);
+        }
+      });
+      function resizeInput() {
+        input.style.width = Math.max(1, input.value.length + 1) + "ch";
       }
       function setStatus(text, cls) {
         status.textContent = text;
@@ -173,8 +575,15 @@
 
       var session = OsaWasmRuntime.createSession(config, {
         readFile: readFile,
-        onOutput: append
+        onOutput: append,
+        onDisplay: drawDisplay,
+        onLaunchApp: function (appId) {
+          if (!nshDesktop || typeof nshDesktop.openApp !== "function") return 0;
+          nshDesktop.openApp(appId);
+          return 1;
+        }
       });
+      installDisplayInput();
 
       async function boot() {
         setStatus("booting", "");
@@ -198,21 +607,29 @@
         }
       }
 
-      form.addEventListener("submit", function (event) {
+      input.addEventListener("input", resizeInput);
+      input.addEventListener("keydown", function (event) {
+        if (event.key !== "Enter" || event.isComposing) return;
         event.preventDefault();
         if (input.disabled) return;
         var line = input.value;
         input.value = "";
+        resizeInput();
         var res = session.sendLine(line);
         if (!res.ok) {
           append("\n[web] " + (res.error || "command failed") + "\n");
+          input.focus();
           return;
         }
         if (!res.waiting) {
           input.disabled = true;
           setStatus("stopped", "");
+          return;
         }
         input.focus();
+      });
+      terminal.addEventListener("click", function () {
+        if (!input.disabled) input.focus();
       });
 
       boot();

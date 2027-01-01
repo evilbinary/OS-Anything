@@ -12,8 +12,8 @@ description: "ewokos-desktop 常驻桌面示例：通过 xclient 创建并最大
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu, metal]
-toolchains: [aarch64-none-elf]
+targets: [host, qemu, metal]
+toolchains: [native, aarch64-none-elf]
 
 provides: []
 requires: []
@@ -21,9 +21,9 @@ requires: []
 architectures: [arm64]
 
 compatibility:
-  families: [microkernel]
+  families: [microkernel, wasm]
   domain: process
-  isa: armv8a
+  isa: [armv8a, wasm32]
 
 implementations:
   default:

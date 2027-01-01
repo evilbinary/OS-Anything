@@ -18,7 +18,6 @@
 #include <stdio.h>
 #include <sys/stat.h>
 #else
-#include "fs.h"
 #include "libuser.h"
 #endif
 
@@ -175,15 +174,17 @@ int desk_list_dir(const char *path, desk_dirent_t *out, int max) {
     closedir(dir);
     return count;
 #else
-    unsigned long cursor = 0;
+    int fd = (int)oa_open(path, OA_O_RDONLY, 0);
+    if (fd < 0) {
+        return -2;
+    }
     for (;;) {
-        fs_dirent_t de;
+        oa_dirent_t de;
         memset(&de, 0, sizeof(de));
-        long rc = fs_readdir(path, cursor, &de);
+        long rc = oa_getdents(fd, &de);
         if (rc <= 0) {
             break;
         }
-        cursor++;
         if (strcmp(de.name, ".") == 0 || strcmp(de.name, "..") == 0) {
             continue;
         }
@@ -201,6 +202,7 @@ int desk_list_dir(const char *path, desk_dirent_t *out, int max) {
         slot->name[n] = 0;
         count++;
     }
+    (void)oa_close(fd);
     return count;
 #endif
 }

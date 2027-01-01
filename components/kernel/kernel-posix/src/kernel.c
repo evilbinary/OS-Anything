@@ -339,6 +339,7 @@ void kernel_main(const oa_boot_info_t *boot) {
         serial_puts("[oa] process_create failed\n");
         cpu_halt();
     }
+    process_set_name((oa_pid_t)pid, "init");
     aspace_switch(process_aspace(pid));
     *(volatile unsigned long *)0x48400000UL = 0x5000UL + (unsigned long)pid;
     serial_puts("[oa] processes=");

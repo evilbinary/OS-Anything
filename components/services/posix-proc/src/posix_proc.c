@@ -179,7 +179,7 @@ long posix_proc_ps(long buf, long len, long a2, long a3, long a4, long a5) {
     }
     char kbuf[512];
     int max = (int)sizeof(kbuf);
-    int pos = ps_append(kbuf, 0, max, "PID PPID STATE    EXIT\n");
+    int pos = ps_append(kbuf, 0, max, "PID PPID STATE    NAME       EXIT\n");
     int current = process_current();
     for (oa_pid_t pid = process_first(); pid > 0; pid = process_next(pid)) {
         oa_process_info_t info;
@@ -191,6 +191,8 @@ long posix_proc_ps(long buf, long len, long a2, long a3, long a4, long a5) {
         pos = ps_number(kbuf, pos, max, info.parent);
         pos = ps_append(kbuf, pos, max, " ");
         pos = ps_append(kbuf, pos, max, ps_state(info.state));
+        pos = ps_append(kbuf, pos, max, " ");
+        pos = ps_append(kbuf, pos, max, info.name[0] ? info.name : "-");
         pos = ps_append(kbuf, pos, max, " ");
         pos = ps_number(kbuf, pos, max, info.exit_code);
         if (pid == current) {
@@ -258,6 +260,90 @@ long posix_proc_wait_nohang(long pid, long a1, long a2, long a3, long a4, long a
         return code;
     }
     return child;
+}
+
+#if defined(__wasm__)
+/* Cooperative wasm parking: a foreground desktop child renders once, then
+ * blocks itself in the process table and hands control back to a waiting
+ * parent.  Input arrival resumes that blocked process through
+ * posix_proc_resume_blocked().  On preemptive targets resident apps block in
+ * their normal event syscalls instead, so these helpers are wasm-only. */
+int posix_proc_park_current(void) {
+    int pid = process_current();
+    if (pid <= 0) {
+        return 0;
+    }
+    oa_process_info_t info;
+    int parent = 0;
+    if (process_info((oa_pid_t)pid, &info) == 0) {
+        parent = info.parent;
+    }
+    if (process_block((oa_pid_t)pid, 0) != 0) {
+        return 0;
+    }
+    int parent_waiting = 0;
+    if (parent > 0) {
+        oa_process_info_t pinfo;
+        parent_waiting = process_info((oa_pid_t)parent, &pinfo) == 0 &&
+                         pinfo.state == 2;
+        if (parent_waiting) {
+            (void)process_set_result((oa_pid_t)parent, 0);
+            (void)process_wake((oa_pid_t)parent);
+            context_wasm_note_handoff_result(0);
+        }
+        (void)process_switch_to((oa_pid_t)parent);
+    }
+    return parent_waiting;
+}
+
+int posix_proc_resume_blocked(void) {
+    int self = process_current();
+    int target = 0;
+    for (oa_pid_t pid = process_first(); pid > 0;
+         pid = process_next(pid)) {
+        if ((int)pid == self) {
+            continue;
+        }
+        oa_process_info_t info;
+        if (process_info(pid, &info) != 0) {
+            continue;
+        }
+        if (info.state == 2 || info.state == 4) {
+            target = (int)pid;
+            break;
+        }
+    }
+    if (target <= 0) {
+        return 0;
+    }
+    oa_process_info_t info;
+    if (process_info((oa_pid_t)target, &info) != 0) {
+        return 0;
+    }
+    if (info.state == 4) {
+        (void)process_continue((oa_pid_t)target);
+    } else {
+        (void)process_wake((oa_pid_t)target);
+    }
+    if (!process_switch_to((oa_pid_t)target)) {
+        return 0;
+    }
+    context_wasm_run();
+    return 1;
+}
+#endif
+
+static const char *proc_basename(const char *path) {
+    const char *base = path;
+    if (!path) {
+        return "";
+    }
+    for (const char *p = path; *p; p++) {
+        if (*p == '/') {
+            base = p + 1;
+        }
+    }
+    return base;
 }
 
 static int spawn_dup_fd(int child, int parent, int fd) {
@@ -435,6 +521,7 @@ static int posix_spawn_elf(const char *path, const char *const argv[],
         aspace_destroy(space);
         return child;
     }
+    process_set_name((oa_pid_t)child, proc_basename(path));
     process_set_user_args(child, (unsigned long)argc, argv_va, envp_va);
     oa_aspace_t parent = aspace_current();
     if (aspace_switch(space) == 0) {
@@ -600,6 +687,7 @@ long posix_proc_execve(long path, long argv, long envp, long a3, long a4, long a
                                 (const char *const *)argv,
                                 (const char *const *)envp);
     if (code == 0 && posix_core_pid_valid(pid)) {
+        process_set_name((oa_pid_t)pid, proc_basename(pathbuf));
         posix_mmap_cleanup(pid);
         posix_signal_reset_exec(pid);
     }

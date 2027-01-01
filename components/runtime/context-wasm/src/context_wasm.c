@@ -52,6 +52,11 @@ static sim_context_t g_pool[SIM_CONTEXT_MAX];
 static oa_context_t g_current_ctx;
 static int g_initialized;
 static oa_context_aspace_switch_t g_aspace_switch;
+static unsigned long g_handoff_result;
+static int g_handoff_result_valid;
+
+extern int oa_wasm_call_protected(void *entry, int argc, char **argv,
+                                  char **envp);
 
 static int valid_slot(const sim_context_t *ctx) {
     if (!ctx) {
@@ -576,4 +581,42 @@ char **context_wasm_argv(oa_context_t ctx_arg) {
 char **context_wasm_envp(oa_context_t ctx_arg) {
     sim_context_t *ctx = (sim_context_t *)ctx_arg;
     return ctx && ctx->used ? ctx->envp : 0;
+}
+
+void context_wasm_run(void) {
+    for (;;) {
+        oa_context_t ctx = context_current();
+        if (!ctx || !context_wasm_is_user(ctx)) {
+            return;
+        }
+        context_wasm_mark_started(ctx);
+        unsigned long pc = context_wasm_pc(ctx);
+        int argc = context_wasm_argc(ctx);
+        char **argv = context_wasm_argv(ctx);
+        char **envp = context_wasm_envp(ctx);
+        int reason = oa_wasm_call_protected((void *)(unsigned long)pc, argc,
+                                            argv, envp);
+        if (reason == 1) {
+            /* exec: frame PC/args were replaced by posix_proc_exec_elf. */
+            context_wasm_prepare_exec(ctx);
+            continue;
+        }
+        return;
+    }
+}
+
+void context_wasm_note_handoff_result(unsigned long value) {
+    g_handoff_result = value;
+    g_handoff_result_valid = 1;
+}
+
+int context_wasm_take_handoff_result(unsigned long *out) {
+    if (!g_handoff_result_valid) {
+        return 0;
+    }
+    if (out) {
+        *out = g_handoff_result;
+    }
+    g_handoff_result_valid = 0;
+    return 1;
 }

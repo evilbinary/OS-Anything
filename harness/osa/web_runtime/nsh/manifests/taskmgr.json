@@ -1,0 +1,21 @@
+{
+  "manifestVersion": 1,
+  "id": "com.ewokos.taskmgr",
+  "shortId": "taskmgr",
+  "name": "Task Manager",
+  "role": "app",
+  "icon": "taskmgr",
+  "category": "system",
+  "formFactors": ["desktop", "tablet", "mobile"],
+  "orientation": "any",
+  "launchMode": "singleInstance",
+  "dockOrder": 45,
+  "pinned": false,
+  "accent": "#22c55e",
+  "native": true,
+  "path": "/bin/taskmgr",
+  "capabilities": {
+    "windows": true,
+    "host": ["ewok.*"]
+  }
+}
