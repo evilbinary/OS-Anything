@@ -13,22 +13,49 @@ author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 
 methods:
+  - name: console_init
+    summary: 初始化控制台后端，使用驱动默认配置。
+    inputs: []
+    output: i32
+    side_effects: external
+
+  - name: console_init_with_base
+    summary: 使用显式设备基址和输入时钟初始化控制台后端。
+    inputs:
+      - { name: base, type: u64 }
+      - { name: clock, type: u32 }
+    output: i32
+    side_effects: external
+    invariants:
+      - base 为 0 时使用驱动默认基址
+      - 成功后 console_putc 可用
+
   - name: console_putc
     summary: 输出一个字符。
     inputs:
       - { name: c, type: char }
     output: void
     side_effects: external
+
   - name: console_puts
     summary: 输出以 NUL 结尾的字符串。
     inputs:
       - { name: s, type: "const char*" }
     output: void
     side_effects: external
-  - name: console_init
-    summary: 初始化控制台后端。
-    inputs: []
-    output: i32
+
+  - name: console_putdec
+    summary: 输出无符号十进制整数（无前缀）。
+    inputs:
+      - { name: value, type: u64 }
+    output: void
+    side_effects: external
+
+  - name: console_puthex
+    summary: 输出无符号十六进制整数（小写，带 0x 前缀）。
+    inputs:
+      - { name: value, type: u64 }
+    output: void
     side_effects: external
 
 compatibility:

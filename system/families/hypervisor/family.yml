@@ -18,6 +18,8 @@ targets: [qemu]
 
 interfaces:
   serial: serial.v1
+  console: console.v1
+  exception: exception.el2.v1
   sched: sched.v1
 
 toolchains: [aarch64-none-elf]

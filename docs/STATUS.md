@@ -41,7 +41,7 @@
 | `monolithic` | experimental | `firmware-image` | `mono-user-qemu`、`mono-posix-qemu`、`mono-musl-qemu`、`process-mt-qemu`、`thread-qemu`、`yllm-mono-qemu` |
 | `unikernel` | experimental | `boot-image` | `learning-os-qemu`（x86_64 UEFI combined） |
 | `wasm` | experimental | `wasm-bundle` | `musl-sim-web`（浏览器/Node wasm bundle，真实 musl + libuser/backend/wasm + lwIP loopback） |
-| `hypervisor` | experimental | `vm-image` | `hypervisor-arm64-qemu`（QEMU virt EL2 独立 monitor，stage-2 隔离 + 最小 PSCI，启动 Linux arm64 guest 到 initramfs shell） |
+| `hypervisor` | experimental | `vm-image` | `hypervisor-arm64-qemu`（QEMU virt EL2 独立 monitor，`exception.el2.v1` 异常入口 + `console.v1` 控制台 + stage-2 隔离 + 最小 PSCI，启动 Linux arm64 guest 到 initramfs shell） |
 | `exokernel` / `rtos` / `multikernel` / `distributed` | planned | 各自契约 | 仅契约与 `osa plan`（`cluster-bundle` adapter 为占位） |
 
 ## 3. 已落地的关键链路

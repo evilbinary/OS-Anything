@@ -1,0 +1,91 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2027-01-02
+
+apiVersion: osa/v0
+kind: Interface
+id: exception.el2.v1
+version: 1.0.0
+status: experimental
+summary: EL2 异常入口。安装 VBAR_EL2 向量表、保存/恢复 guest trap frame、分发 HVC/SMC/abort/IRQ/FIQ，并提供进入 EL1 的入口；不处理具体设备或调度策略。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  exception_el2_frame_t:
+    kind: alias
+    of: "struct exception_el2_frame *"
+  exception_el2_dispatch_t:
+    kind: alias
+    of: "void *(*)(struct exception_el2_frame *, unsigned int)"
+  exception_el2_kind:
+    kind: enum
+    values:
+      - EXCEPTION_EL2_KIND_SYNC
+      - EXCEPTION_EL2_KIND_IRQ
+      - EXCEPTION_EL2_KIND_FIQ
+      - EXCEPTION_EL2_KIND_SERROR
+      - EXCEPTION_EL2_KIND_CURRENT_SYNC
+      - EXCEPTION_EL2_KIND_CURRENT_IRQ
+      - EXCEPTION_EL2_KIND_CURRENT_FIQ
+      - EXCEPTION_EL2_KIND_CURRENT_SERROR
+      - EXCEPTION_EL2_KIND_FATAL
+
+methods:
+  - name: exception_el2_init
+    summary: 安装 EL2 向量表（AArch64 为 VBAR_EL2）。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 必须在使能 EL2 异常或进入 EL1 之前调用
+      - 成功后 lower-EL/current-EL 异常会进入 provider 的向量入口
+    errors: [OA_EINVAL]
+
+  - name: exception_el2_set_dispatch
+    summary: 设置 EL2 异常 frame 的分发函数；返回下一个要恢复的 frame。
+    inputs:
+      - { name: fn, type: exception_el2_dispatch_t }
+    output: i32
+    side_effects: none
+    invariants:
+      - fn 接收当前 trap frame 与异常类别 kind
+      - fn 返回要恢复的 frame 指针；返回 NULL 时恢复当前 frame
+      - fn 为 NULL 时使用默认处理（保持当前 frame）
+      - 必须在进入 EL1 之前设置
+    errors: [OA_EINVAL]
+
+  - name: exception_el2_esr
+    summary: 返回当前异常的 ESR（AArch64 ESR_EL2），供同步异常分发。
+    inputs: []
+    output: "unsigned long"
+    side_effects: none
+
+  - name: exception_el2_far
+    summary: 返回当前异常的 FAR（AArch64 FAR_EL2）。
+    inputs: []
+    output: "unsigned long"
+    side_effects: none
+
+  - name: exception_el2_hpfar
+    summary: 返回当前异常的 HPFAR（AArch64 HPFAR_EL2）。
+    inputs: []
+    output: "unsigned long"
+    side_effects: none
+
+  - name: exception_el2_enter
+    summary: 从 EL2 进入 EL1：设置 ELR_EL2/SPSR_EL2 与 guest 参数后 eret。
+    inputs:
+      - { name: entry, type: "unsigned long" }
+      - { name: spsr, type: "unsigned long" }
+      - { name: arg, type: "unsigned long" }
+    output: void
+    side_effects: none
+    invariants:
+      - 不返回到调用者
+      - x0 为 arg，x1-x3 清零
+
+compatibility:
+  abi: function-call
+  languages: [c]

@@ -1,0 +1,36 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2027-01-02
+
+apiVersion: osa/v0
+kind: Component
+id: exception-el2-arm64
+role: kernel
+version: 0.1.0
+status: experimental
+description: "AArch64 EL2 异常入口：VBAR_EL2 向量表、EL2 trap frame、异常分发注册与 EL1 进入路径。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu]
+toolchains: [aarch64-none-elf]
+
+provides: [exception.el2.v1]
+requires: []
+
+architectures: [arm64]
+
+compatibility:
+  families: [hypervisor]
+  domain: kernel
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/exception_el2_arm64.c
+    description: AArch64 EL2 向量表安装、trap frame 分发和 EL1 入口
+    arm64:
+      sources: [src/vectors.S]
+      include:
+        - include

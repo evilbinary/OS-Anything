@@ -1,0 +1,35 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2027-01-02
+
+apiVersion: osa/v0
+kind: Component
+id: console-serial
+role: service
+version: 0.1.0
+status: experimental
+description: "串口控制台组件：实现 console.v1，基于 serial.v1 驱动提供字符、字符串、十进制和十六进制输出。"
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+language: c
+targets: [qemu, metal]
+toolchains: [aarch64-none-elf]
+
+provides: [console.v1]
+requires: [serial.v1]
+
+architectures: [arm64]
+
+compatibility:
+  families: [hypervisor]
+  domain: kernel
+  isa: armv8a
+
+implementations:
+  default:
+    source: src/console_serial.c
+    description: console.v1 over serial.v1
+    arm64:
+      include:
+        - include

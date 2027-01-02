@@ -9,7 +9,7 @@ id: hypervisor-arm64
 role: kernel
 version: 0.1.0
 status: experimental
-description: "独立 AArch64 EL2 Type-1 hypervisor 核心：stage-2 隔离、EL2 异常向量、最小 PSCI 与 Linux EL1 引导；平台信息由 boot 组件注入，控制台复用 serial.v1 驱动组件。"
+description: "独立 AArch64 EL2 Type-1 hypervisor 核心：stage-2 隔离、最小 PSCI 与 Linux EL1 引导；异常入口由 exception.el2.v1 提供，控制台由 console.v1 提供，平台信息由 boot 组件注入。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -17,7 +17,7 @@ targets: [qemu]
 toolchains: [aarch64-none-elf]
 
 provides: []
-requires: [serial.v1]
+requires: [console.v1, exception.el2.v1]
 
 architectures: [arm64]
 
@@ -32,10 +32,8 @@ implementations:
     description: AArch64 EL2 monitor 与 Linux 引导核心
     arm64:
       sources:
-        - src/console.c
         - src/fdt.c
         - src/stage2.c
         - src/psci.c
-        - src/vectors.S
       include:
         - include

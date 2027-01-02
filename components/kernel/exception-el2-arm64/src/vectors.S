@@ -2,9 +2,10 @@
  * OS-Anything
  * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
- * Date: 2027-01-01
+ * Date: 2027-01-02
  *
- * EL2 exception vectors and guest entry.
+ * AArch64 EL2 exception vector table and trap frame save/restore.
+ * Trap frame layout is owned by exception.el2.v1 (exception_el2.h).
  */
 
     .section .text
@@ -13,42 +14,42 @@
 el2_vectors:
     /* Current EL with SP0 */
     .balign 0x80
-    b el2_unexpected
+    b el2_fatal
     .balign 0x80
-    b el2_unexpected
+    b el2_fatal
     .balign 0x80
-    b el2_unexpected
+    b el2_fatal
     .balign 0x80
-    b el2_unexpected
+    b el2_fatal
     /* Current EL with SPx */
     .balign 0x80
-    b el2_unexpected
+    b el2_current_sync
     .balign 0x80
-    b el2_unexpected
+    b el2_current_irq
     .balign 0x80
-    b el2_unexpected
+    b el2_current_fiq
     .balign 0x80
-    b el2_unexpected
+    b el2_current_serror
     /* Lower EL using AArch64 */
     .balign 0x80
     b el2_lower_sync
     .balign 0x80
-    b el2_unexpected
+    b el2_lower_irq
     .balign 0x80
-    b el2_unexpected
+    b el2_lower_fiq
     .balign 0x80
-    b el2_unexpected
+    b el2_lower_serror
     /* Lower EL using AArch32 */
     .balign 0x80
-    b el2_unexpected
+    b el2_fatal
     .balign 0x80
-    b el2_unexpected
+    b el2_fatal
     .balign 0x80
-    b el2_unexpected
+    b el2_fatal
     .balign 0x80
-    b el2_unexpected
+    b el2_fatal
 
-    .macro HYP_SAVE_FRAME
+    .macro EXCEPTION_EL2_SAVE_FRAME
     sub sp, sp, #272
     stp x0, x1, [sp, #0]
     stp x2, x3, [sp, #16]
@@ -69,9 +70,13 @@ el2_vectors:
     mrs x0, elr_el2
     mrs x1, spsr_el2
     stp x0, x1, [sp, #248]
+    mrs x0, sp_el1
+    str x0, [sp, #264]
     .endm
 
-    .macro HYP_RESTORE_FRAME
+    .macro EXCEPTION_EL2_RESTORE_FRAME
+    ldr x0, [sp, #264]
+    msr sp_el1, x0
     ldp x0, x1, [sp, #248]
     msr elr_el2, x0
     msr spsr_el2, x1
@@ -95,31 +100,30 @@ el2_vectors:
     eret
     .endm
 
+    .macro EXCEPTION_EL2_ENTRY kind
+    EXCEPTION_EL2_SAVE_FRAME
+    mov x0, sp
+    mov x1, #\kind
+    bl exception_el2_dispatch
+    mov sp, x0
+    EXCEPTION_EL2_RESTORE_FRAME
+    .endm
+
 el2_lower_sync:
-    HYP_SAVE_FRAME
-    mov x0, sp
-    bl el2_sync_handler
-    HYP_RESTORE_FRAME
-
-el2_unexpected:
-    HYP_SAVE_FRAME
-    mov x0, sp
-    bl el2_unexpected_handler
-1:
-    wfi
-    b 1b
-
-    .global hyp_enter_el1
-    .type hyp_enter_el1, %function
-/* void hyp_enter_el1(u64 entry, u64 dtb) */
-hyp_enter_el1:
-    msr elr_el2, x0
-    mov x2, #0x3c5
-    msr spsr_el2, x2
-    mov x0, x1
-    mov x1, xzr
-    mov x2, xzr
-    mov x3, xzr
-    isb
-    eret
-    .size hyp_enter_el1, .-hyp_enter_el1
+    EXCEPTION_EL2_ENTRY 0
+el2_lower_irq:
+    EXCEPTION_EL2_ENTRY 1
+el2_lower_fiq:
+    EXCEPTION_EL2_ENTRY 2
+el2_lower_serror:
+    EXCEPTION_EL2_ENTRY 3
+el2_current_sync:
+    EXCEPTION_EL2_ENTRY 4
+el2_current_irq:
+    EXCEPTION_EL2_ENTRY 5
+el2_current_fiq:
+    EXCEPTION_EL2_ENTRY 6
+el2_current_serror:
+    EXCEPTION_EL2_ENTRY 7
+el2_fatal:
+    EXCEPTION_EL2_ENTRY 8

@@ -52,21 +52,37 @@ QEMU TCG 支持 ARMv8 EL2、stage-2 和 GICv3，可在 Windows/Linux 宿主机
 
 2. `components/kernel/hypervisor-arm64/`
    - `role: kernel`，`language: c`，`architectures: [arm64]`
-   - 按 role 归属 `components/kernel/`；`requires: [serial.v1]`，不再内置
-     UART 驱动。
-   - 自包含的 EL2 monitor 核心：
+   - 按 role 归属 `components/kernel/`；`requires: [console.v1, exception.el2.v1]`，
+     不内置 UART 驱动、异常向量表或控制台实现。
+   - EL2 monitor 核心：
      - EL2 控制寄存器初始化
      - stage-2 页表与 guest 内存隔离（地址来自 `oa_hyp_boot_info_t`）
-     - EL2 异常向量与陷入分发
+     - 陷入策略分发：按 `ESR_EL2.EC` 处理 HVC/SMC（PSCI）、stage-2
+       abort、WFI/WFE，以及 unexpected 异常诊断
      - 最小 PSCI 模拟
      - 最小 FDT 解析/修改
-     - 基于 `serial.v1` 的日志输出包装
      - 跳转 EL1 启动 Linux
 
-3. `components/drivers/uart-pl011/`
+3. `components/kernel/exception-el2-arm64/`
+   - `role: kernel`，`provides: [exception.el2.v1]`，`architectures: [arm64]`
+   - 拥有 `VBAR_EL2` 向量表、EL2 trap frame
+     （`x0-x30 + ELR_EL2 + SPSR_EL2 + SP_EL1`，272 字节）和异常分发入口；
+   - `exception_el2_init()` 安装向量表，`exception_el2_set_dispatch()`
+     注册分发函数，`exception_el2_enter()` 从 EL2 `eret` 进入 EL1；
+   - 与 EL1 的 `exception-arm64`（`exception.v1`）分离：EL2 语义、trap frame、
+     依赖和符号都不同，不修改现有 EL1 组件。
+
+4. `components/services/console-serial/`
+   - `role: service`，`provides: [console.v1]`，`requires: [serial.v1]`
+   - 实现 `console.v1`（`console_init`、`console_init_with_base`、
+     `console_putc`、`console_puts`、`console_putdec`、`console_puthex`），
+     内部委托给 `serial.v1` 驱动；
+   - 依赖链：`hypervisor → console.v1 ← console-serial → serial.v1 ← uart-pl011`。
+
+5. `components/drivers/uart-pl011/`
    - `role: driver`，`provides: [serial.v1]`，复用现有 PL011 驱动实现；
-   - `compatibility.families` 增加 `hypervisor`，由 profile 与 hypervisor
-     核心一起组合，负责 EL2 early console 的 PL011 初始化与字符输出。
+   - `compatibility.families` 增加 `hypervisor`，由 profile 与 console/hypervisor
+     组件一起组合，负责 EL2 early console 的 PL011 初始化与字符输出。
 
 ### 3.2 新增平台与 profile
 
@@ -74,7 +90,8 @@ QEMU TCG 支持 ARMv8 EL2、stage-2 和 GICv3，可在 Windows/Linux 宿主机
   - `arch: arm64`，`boot: boot-hypervisor-arm64`，1 GiB 内存，PL011/GICv3/timer。
 - `profiles/hypervisor-arm64-qemu/system.yml`
   - `family: hypervisor@0.1`，`target: qemu`，`toolchain: aarch64-none-elf`
-  - 组合 `hypervisor-arm64` 与 `uart-pl011`，`user_backend: none`，无普通 user app。
+  - 组合 `hypervisor-arm64`、`exception-el2-arm64`、`console-serial` 与
+    `uart-pl011`，`user_backend: none`，无普通 user app。
   - `run` 使用 `virt,virtualization=on,gic-version=3` 与 QEMU loader 加载
     Linux `Image` / initramfs。
 
@@ -112,8 +129,9 @@ QEMU TCG 支持 ARMv8 EL2、stage-2 和 GICv3，可在 Windows/Linux 宿主机
 1. QEMU 以 EL2 进入 `boot-hypervisor-arm64` 的 `_start`，`x0` 在 ELF 启动
    场景下为 0；boot 组件构造 `oa_hyp_boot_info_t`（DTB 默认地址
    `0x43F00000`、PL011 基址 `0x09000000` 等）并调用 `hypervisor_main()`。
-2. 设置 EL2 栈、清 BSS、安装 `VBAR_EL2`；通过 `uart-pl011`（`serial.v1`）
-   初始化 PL011 并输出 `[hyp] ...`。
+2. 设置 EL2 栈、清 BSS；通过 `console.v1`（`console-serial` → `serial.v1`
+   → `uart-pl011`）初始化 PL011 并输出 `[hyp] ...`；通过 `exception.el2.v1`
+   安装 `VBAR_EL2` 并注册陷入分发函数。
 3. 校验并修改 DTB：调整 `/memory/reg` 为 guest 可见范围；读取 `/chosen`
    中 bootargs/initrd 并打印。
 4. 建立 stage-2 页表（T0SZ=25，39-bit IPA，SL0=1，4 KiB granule，2 MiB
@@ -128,12 +146,15 @@ QEMU TCG 支持 ARMv8 EL2、stage-2 和 GICv3，可在 Windows/Linux 宿主机
    - `ICC_SRE_EL2`: 允许 EL1 访问 GICv3 系统寄存器
 6. 校验 Linux Image 魔数（`MZ`/`ARMd`）；入口地址为 `0x40200000`
    （Image 头部 `code0/code1` 跳转到 `stext`，与 QEMU 直接启动一致）。
-7. 设置 `ELR_EL2 = 0x40200000`、`SPSR_EL2 = EL1h`、`x0 = guest DTB`，
-   `eret` 进入 Linux。
+7. 通过 `exception_el2_enter(0x40200000, 0x3c5, dtb)` 设置
+   `ELR_EL2`/`SPSR_EL2`/`x0 = guest DTB`，`eret` 进入 Linux。
 8. Linux 启动，PL011 输出内核日志，initramfs `/init` 输出 guest 标记。
 
 ## 6. EL2 异常与 PSCI
 
+- 向量表与 trap frame 由 `exception-el2-arm64`（`exception.el2.v1`）拥有；
+  hypervisor 通过 `exception_el2_set_dispatch()` 注册策略分发函数，按
+  异常类别（lower-EL sync/IRQ/FIQ/SError、current-EL、fatal）处理。
 - **HVC/SMC**（`EC=0x16/0x17`）：PSCI 模拟，第一版支持：
   - `PSCI_VERSION` (0x84000000)
   - `CPU_OFF` (0x84000002)
@@ -150,7 +171,67 @@ QEMU TCG 支持 ARMv8 EL2、stage-2 和 GICv3，可在 Windows/Linux 宿主机
   GICv3 virtualization。
 - **FP/SIMD**：`CPTR_EL2.TFP=0` 直通。
 
-## 7. Guest 资产
+## 7. 单 CPU 执行模型设计
+
+### 7.1 EL2 常驻 + EL1 vCPU
+
+单个 pCPU 上 EL2 与 EL1 是特权层而不是两个调度线程：EL2 拥有自己的
+`SP_EL2` 栈、向量表和 stage-2 页表；guest Linux 在 EL1 原生运行，hypervisor
+只在 HVC/SMC、stage-2 fault、WFI/WFE 陷入或路由到 EL2 的中断/定时器时进入。
+同一时刻最多一个 vCPU 在 pCPU 上运行；多 vCPU 时由 EL2 时间片切换。
+
+每个 pCPU 使用一份 per-CPU 数据（`TPIDR_EL2` 指向）：
+
+```c
+typedef struct hyp_percpu {
+    unsigned long el2_stack_top;
+    struct hyp_vcpu *current;
+    int need_resched;
+    unsigned long timeslice_ticks;
+    unsigned int ipi_pending;
+} hyp_percpu_t;
+```
+
+当前 `-smp 1` 只有一个实例；多 pCPU 时每个 CPU 独立 EL2 入口/栈/向量表。
+
+### 7.2 单 VM 直通（当前 M1/M2）
+
+- `HCR_EL2`: `RW=1, VM=1, TSC=1, IMO=0, FMO=0, TWI=0, TWE=0`
+- `CNTHCTL_EL2=3`：guest 直接访问物理 counter/timer
+- 物理 IRQ 直通 EL1，guest 直接执行 WFI 休眠
+- EL2 只在陷入时运行，单 VM 无调度开销
+
+### 7.3 单 pCPU 多 vCPU 时间片（M3）
+
+- 使用 EL2 physical timer（`CNTHP_TVAL_EL2`/`CNTHP_CTL_EL2`，PPI 26）；
+- 第一阶段把 PPI 26 配为 GIC Group 0 并设置 `HCR_EL2.FMO=1`（保持
+  `IMO=0`）：hypervisor timer 以 FIQ 进入 EL2，guest 的 Group 1 IRQ 仍直通
+  EL1；后续多 VM 设备隔离再切换为 `IMO=1` + GICv3 virtualization
+  （`ICH_HCR_EL2`/`ICH_LR<n>_EL2`，注入虚拟 IRQ）；
+- 多 vCPU 时设置 `HCR_EL2.TWI=1`、`TWE=1`，guest WFI/WFE 陷入 EL2 后让出
+  pCPU；单 VM 保持 `TWI=0`；
+- `hyp_vcpu_t` 保存 `exception_el2_frame_t`（x0-x30、ELR_EL2、SPSR_EL2、
+  SP_EL1）以及 EL1 系统寄存器、FP/SIMD、`VTTBR_EL2`（含 VMID）、每 VM
+  `HCR_EL2`，后续增加 vGIC 状态；
+- 切换流程：陷入保存 guest frame → 分发/调度选 next → 保存 prev 的 EL1
+  系统寄存器与 FP → 写 `VTTBR_EL2` 并 `tlbi vmalls12e1` → 恢复 next 状态 →
+  重装 `CNTHP_TVAL_EL2` → 返回 next frame，由异常返回路径 `eret`；
+- 只有一个 runnable vCPU 时不武装 `CNTHP`，走直通快路径；
+- 调度策略先采用固定时间片 round-robin，后续再考虑优先级与时间虚拟化。
+
+### 7.4 单 pCPU 下 PSCI 语义
+
+| PSCI 调用 | 语义 |
+|---|---|
+| `PSCI_VERSION` | 返回 0.2 |
+| `AFFINITY_INFO` | vCPU0 返回 ON；不存在的 vCPU 返回 INVALID_PARAMS |
+| `CPU_OFF` | 当前 vCPU 置 OFF；有其他 runnable 则切走，否则 EL2 停机 |
+| `CPU_ON` | 单 vCPU guest DTB 只描述 1 个 CPU，Linux 不调用；目标非 vCPU0 返回 INVALID_PARAMS/NOT_SUPPORTED；M3 多 vCPU 时可作为同一 pCPU 上的可调度实体 |
+| `SYSTEM_OFF` | 停止所有 vCPU 并 semihosting 退出 |
+| `SYSTEM_RESET` | 重置 vCPU 状态后重新进入；M2 先 semihosting 退出 |
+| `MIGRATE_INFO_TYPE` / `FEATURES` | 维持当前最小实现 |
+
+## 8. Guest 资产
 
 - Linux `Image` 与 initramfs 不提交进仓库，构建/运行时通过以下位置查找：
   1. 环境变量 `OSA_HYPERVISOR_LINUX_IMAGE` / `OSA_HYPERVISOR_INITRD`
@@ -165,7 +246,7 @@ QEMU TCG 支持 ARMv8 EL2、stage-2 和 GICv3，可在 Windows/Linux 宿主机
   Alpine arm64 `vmlinuz-virt` 解压后的 `Image`，以及包含 `/init` 的
   `initramfs.cpio.gz`。
 
-## 8. 验证计划
+## 9. 验证计划
 
 - **M0（已完成）**：QEMU 从 EL2 进入，串口打印 `[hyp] EL2 boot` 与 DTB 地址。
 - **M1（已完成）**：启动 Linux `Image` + initramfs；`osa verify-image` 校验：
@@ -180,13 +261,15 @@ QEMU TCG 支持 ARMv8 EL2、stage-2 和 GICv3，可在 Windows/Linux 宿主机
 - **M3**：多 VM、vGIC、虚拟 UART/timer、`vm-exit.v1`。
 - **M4**：virtio-blk/net/console 后端与真实硬件平台移植。
 
-## 9. 已知边界
+## 10. 已知边界
 
 - 第一版不模拟 MMIO，guest 直接使用 QEMU 物理设备。
 - 第一版不支持 `fork`/多客户机调度，不支持热迁移。
 - QEMU TCG 性能仅用于功能验证。
 - Linux 内核版本/配置以实际 guest 资产为准；initramfs 需包含 `/init`。
-- 当前 early console 直接复用 `uart-pl011` 的轮询初始化/输出路径，不启用
-  中断；后续多 VM/设备模型阶段会替换为虚拟 console 后端。
+- 当前 early console 通过 `console.v1`（`console-serial`）复用 `uart-pl011`
+  的轮询初始化/输出路径，不启用中断；后续多 VM/设备模型阶段会替换为
+  虚拟 console 后端。
 - `family.yml` 保留 `abi: vm-exit.v1` 与 `sched: sched.v1` 作为后续 M3
-  契约；当前 M1 实际依赖并验证的是 `serial.v1`。
+  契约；当前 M1 实际依赖并验证的是 `console.v1`、`exception.el2.v1` 与
+  `serial.v1`。

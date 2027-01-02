@@ -33,7 +33,7 @@ u64 hyp_psci_handle(u64 fn, u64 a1, u64 a2, u64 a3) {
     case PSCI_VERSION:
         if (!g_version_logged) {
             g_version_logged = 1;
-            hyp_puts("[hyp] psci version 0.2\n");
+            console_puts("[hyp] psci version 0.2\n");
         }
         return 0x00000002UL;
     case PSCI_MIGRATE_INFO_TYPE:
@@ -50,24 +50,24 @@ u64 hyp_psci_handle(u64 fn, u64 a1, u64 a2, u64 a3) {
         return PSCI_RET_NOT_SUPPORTED;
     case PSCI_CPU_ON_32:
     case PSCI_CPU_ON_64:
-        hyp_puts("[hyp] psci cpu_on unsupported\n");
+        console_puts("[hyp] psci cpu_on unsupported\n");
         return PSCI_RET_NOT_SUPPORTED;
     case PSCI_CPU_OFF:
-        hyp_puts("[hyp] psci cpu_off\n");
+        console_puts("[hyp] psci cpu_off\n");
         hyp_halt();
         return PSCI_RET_SUCCESS;
     case PSCI_SYSTEM_OFF:
-        hyp_puts("[hyp] psci system_off\n");
+        console_puts("[hyp] psci system_off\n");
         hyp_qemu_exit();
         return PSCI_RET_SUCCESS;
     case PSCI_SYSTEM_RESET:
-        hyp_puts("[hyp] psci system_reset\n");
+        console_puts("[hyp] psci system_reset\n");
         hyp_qemu_exit();
         return PSCI_RET_SUCCESS;
     default:
-        hyp_puts("[hyp] psci unsupported fn=");
-        hyp_puthex(fn);
-        hyp_putc('\n');
+        console_puts("[hyp] psci unsupported fn=");
+        console_puthex(fn);
+        console_putc('\n');
         return PSCI_RET_NOT_SUPPORTED;
     }
 }

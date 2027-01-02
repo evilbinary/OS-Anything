@@ -192,11 +192,11 @@ int hyp_fdt_log_chosen(void *dtb) {
                 if (fdt_str_eq(pname, "bootargs") && len > 0) {
                     const char *value = (const char *)(base + pos);
                     u32 n = 0;
-                    hyp_puts("[hyp] bootargs=");
+                    console_puts("[hyp] bootargs=");
                     while (n < len && value[n]) {
-                        hyp_putc(value[n++]);
+                        console_putc(value[n++]);
                     }
-                    hyp_putc('\n');
+                    console_putc('\n');
                     found = 1;
                 } else if (fdt_str_eq(pname, "linux,initrd-start") && len >= 4) {
                     u64 v = fdt_be32(base + pos);
@@ -204,9 +204,9 @@ int hyp_fdt_log_chosen(void *dtb) {
                         v = ((u64)fdt_be32(base + pos) << 32) |
                             (u64)fdt_be32(base + pos + 4);
                     }
-                    hyp_puts("[hyp] initrd-start=");
-                    hyp_puthex(v);
-                    hyp_putc('\n');
+                    console_puts("[hyp] initrd-start=");
+                    console_puthex(v);
+                    console_putc('\n');
                     found = 1;
                 } else if (fdt_str_eq(pname, "linux,initrd-end") && len >= 4) {
                     u64 v = fdt_be32(base + pos);
@@ -214,9 +214,9 @@ int hyp_fdt_log_chosen(void *dtb) {
                         v = ((u64)fdt_be32(base + pos) << 32) |
                             (u64)fdt_be32(base + pos + 4);
                     }
-                    hyp_puts("[hyp] initrd-end=");
-                    hyp_puthex(v);
-                    hyp_putc('\n');
+                    console_puts("[hyp] initrd-end=");
+                    console_puthex(v);
+                    console_putc('\n');
                     found = 1;
                 }
             }
