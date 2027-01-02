@@ -60,7 +60,7 @@ static u32 fdt_str_len(const char *s) {
     return n + 1;
 }
 
-int hyp_fdt_patch(void *dtb) {
+int hyp_fdt_patch(void *dtb, u64 mem_base, u64 mem_size) {
     u8 *base = (u8 *)dtb;
     u32 totalsize;
     u32 off_struct;
@@ -123,10 +123,10 @@ int hyp_fdt_patch(void *dtb) {
             pname = (const char *)(base + off_strings + nameoff);
             if (in_memory && depth == 2 && fdt_str_eq(pname, "reg") && len >= 16) {
                 /* #address-cells = 2, #size-cells = 2 */
-                fdt_put_be32(base + pos + 0, 0);
-                fdt_put_be32(base + pos + 4, (u32)HYP_LINUX_MEM_BASE);
-                fdt_put_be32(base + pos + 8, 0);
-                fdt_put_be32(base + pos + 12, (u32)HYP_LINUX_MEM_SIZE);
+                fdt_put_be32(base + pos + 0, (u32)(mem_base >> 32));
+                fdt_put_be32(base + pos + 4, (u32)mem_base);
+                fdt_put_be32(base + pos + 8, (u32)(mem_size >> 32));
+                fdt_put_be32(base + pos + 12, (u32)mem_size);
                 patched = 1;
             }
             pos += fdt_align(len);

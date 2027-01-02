@@ -2,12 +2,10 @@
  * OS-Anything
  * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
- * Date: 2027-01-01
+ * Date: 2027-01-02
  *
  * Minimal stage-2 translation for the QEMU virt AArch64 guest.
- *   IPA 0x00000000..0x40000000: Device nGnRnE (low MMIO space)
- *   IPA 0x40000000..0x40200000: unmapped (hypervisor private memory)
- *   IPA 0x40200000..0x80000000: Normal WB inner-shareable guest RAM
+ * Memory layout is supplied by the boot component via oa_hyp_boot_info_t.
  */
 
 #include "hyp.h"
@@ -32,10 +30,13 @@ static u64 hyp_phys_addr(const void *ptr) {
     return (u64)(unsigned long)ptr;
 }
 
-void hyp_stage2_init(void) {
+void hyp_stage2_init(const oa_hyp_boot_info_t *info) {
     u64 i;
     u64 low_desc = S2_AF | S2_S2AP_RW | S2_MEMATTR_DEVICE | S2_DESC_BLOCK;
     u64 ram_desc = S2_AF | S2_SH_IS | S2_S2AP_RW | S2_MEMATTR_NORMAL | S2_DESC_BLOCK;
+    u64 ram_base = info->ram_base;
+    u64 guest_base = info->linux_mem_base;
+    u64 guest_end = info->linux_mem_base + info->linux_mem_size;
 
     for (i = 0; i < 512; i++) {
         s2_l1[i] = 0;
@@ -43,23 +44,24 @@ void hyp_stage2_init(void) {
         s2_l2_ram[i] = 0;
     }
 
-    /* Low 1 GiB (0x00000000..0x40000000): all device MMIO. */
+    /* Low 1 GiB: device MMIO (QEMU virt UART/GIC/virtio). */
     for (i = 0; i < 512; i++) {
         s2_l2_low[i] = (i * S2_BLOCK_SIZE) | low_desc;
     }
 
-    /* High 1 GiB (0x40000000..0x80000000): guest RAM except hypervisor. */
+    /* 1 GiB window starting at ram_base: guest RAM, hypervisor area unmapped. */
     for (i = 0; i < 512; i++) {
-        u64 pa = HYP_RAM_BASE + i * S2_BLOCK_SIZE;
-        if (pa < HYP_LINUX_MEM_BASE) {
-            s2_l2_ram[i] = 0; /* hypervisor private: 0x40000000..0x40200000 */
+        u64 pa = ram_base + i * S2_BLOCK_SIZE;
+        if (pa < guest_base || pa >= guest_end) {
+            s2_l2_ram[i] = 0;
         } else {
             s2_l2_ram[i] = (pa & S2_BLOCK_MASK) | ram_desc;
         }
     }
 
     s2_l1[0] = (hyp_phys_addr(s2_l2_low) & ~0xFFFUL) | S2_DESC_TABLE;
-    s2_l1[1] = (hyp_phys_addr(s2_l2_ram) & ~0xFFFUL) | S2_DESC_TABLE;
+    s2_l1[(ram_base >> 30) & 0x1FFUL] =
+        (hyp_phys_addr(s2_l2_ram) & ~0xFFFUL) | S2_DESC_TABLE;
 }
 
 void hyp_stage2_enable(void) {

@@ -42,20 +42,31 @@ QEMU TCG 支持 ARMv8 EL2、stage-2 和 GICv3，可在 Windows/Linux 宿主机
 1. `components/boot/boot-hypervisor-arm64/`
    - `role: boot`，`entry: elf`，`architectures: [arm64]`
    - EL2 入口 `_start`：保存 QEMU 传入的 DTB 指针、设置 EL2 栈、清 BSS、
-     跳转 `hypervisor_main(dtb)`。
+     跳转 `hyp_boot_main()`。
+   - `src/boot.c` 与 `include/hyp_boot.h` 定义并填充平台 boot info
+     （`ram_base`、Linux 加载/内存范围、DTB/initrd 地址、PL011 基址与时钟），
+     通过 `oa_hyp_boot_info_t` 传给 hypervisor 核心；平台常量不再放在
+     hypervisor 核心里。
    - 自带 `linker.ld`，加载基址 `0x40000000`，尾部预留 EL2 栈与
      `__hypervisor_end` 符号。
 
-2. `components/hypervisor/hypervisor-arm64/`
+2. `components/kernel/hypervisor-arm64/`
    - `role: kernel`，`language: c`，`architectures: [arm64]`
-   - 自包含的 EL2 monitor：
+   - 按 role 归属 `components/kernel/`；`requires: [serial.v1]`，不再内置
+     UART 驱动。
+   - 自包含的 EL2 monitor 核心：
      - EL2 控制寄存器初始化
-     - stage-2 页表与 guest 内存隔离
+     - stage-2 页表与 guest 内存隔离（地址来自 `oa_hyp_boot_info_t`）
      - EL2 异常向量与陷入分发
      - 最小 PSCI 模拟
      - 最小 FDT 解析/修改
-     - PL011 轮询串口
+     - 基于 `serial.v1` 的日志输出包装
      - 跳转 EL1 启动 Linux
+
+3. `components/drivers/uart-pl011/`
+   - `role: driver`，`provides: [serial.v1]`，复用现有 PL011 驱动实现；
+   - `compatibility.families` 增加 `hypervisor`，由 profile 与 hypervisor
+     核心一起组合，负责 EL2 early console 的 PL011 初始化与字符输出。
 
 ### 3.2 新增平台与 profile
 
@@ -63,7 +74,7 @@ QEMU TCG 支持 ARMv8 EL2、stage-2 和 GICv3，可在 Windows/Linux 宿主机
   - `arch: arm64`，`boot: boot-hypervisor-arm64`，1 GiB 内存，PL011/GICv3/timer。
 - `profiles/hypervisor-arm64-qemu/system.yml`
   - `family: hypervisor@0.1`，`target: qemu`，`toolchain: aarch64-none-elf`
-  - 仅组合 `hypervisor-arm64`，`user_backend: none`，无普通 user app。
+  - 组合 `hypervisor-arm64` 与 `uart-pl011`，`user_backend: none`，无普通 user app。
   - `run` 使用 `virt,virtualization=on,gic-version=3` 与 QEMU loader 加载
     Linux `Image` / initramfs。
 
@@ -99,8 +110,10 @@ QEMU TCG 支持 ARMv8 EL2、stage-2 和 GICv3，可在 Windows/Linux 宿主机
 ## 5. 启动流程
 
 1. QEMU 以 EL2 进入 `boot-hypervisor-arm64` 的 `_start`，`x0` 在 ELF 启动
-   场景下为 0；hypervisor 使用固定 DTB 地址 `0x43F00000`。
-2. 设置 EL2 栈、清 BSS、安装 `VBAR_EL2`、初始化 PL011 输出 `[hyp] ...`。
+   场景下为 0；boot 组件构造 `oa_hyp_boot_info_t`（DTB 默认地址
+   `0x43F00000`、PL011 基址 `0x09000000` 等）并调用 `hypervisor_main()`。
+2. 设置 EL2 栈、清 BSS、安装 `VBAR_EL2`；通过 `uart-pl011`（`serial.v1`）
+   初始化 PL011 并输出 `[hyp] ...`。
 3. 校验并修改 DTB：调整 `/memory/reg` 为 guest 可见范围；读取 `/chosen`
    中 bootargs/initrd 并打印。
 4. 建立 stage-2 页表（T0SZ=25，39-bit IPA，SL0=1，4 KiB granule，2 MiB
@@ -173,3 +186,7 @@ QEMU TCG 支持 ARMv8 EL2、stage-2 和 GICv3，可在 Windows/Linux 宿主机
 - 第一版不支持 `fork`/多客户机调度，不支持热迁移。
 - QEMU TCG 性能仅用于功能验证。
 - Linux 内核版本/配置以实际 guest 资产为准；initramfs 需包含 `/init`。
+- 当前 early console 直接复用 `uart-pl011` 的轮询初始化/输出路径，不启用
+  中断；后续多 VM/设备模型阶段会替换为虚拟 console 后端。
+- `family.yml` 保留 `abi: vm-exit.v1` 与 `sched: sched.v1` 作为后续 M3
+  契约；当前 M1 实际依赖并验证的是 `serial.v1`。

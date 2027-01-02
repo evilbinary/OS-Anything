@@ -17,6 +17,7 @@ abi: vm-exit.v1
 targets: [qemu]
 
 interfaces:
+  serial: serial.v1
   sched: sched.v1
 
 toolchains: [aarch64-none-elf]

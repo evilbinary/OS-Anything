@@ -59,16 +59,15 @@ static u64 hyp_linux_entry(u64 base) {
     return 0;
 }
 
-void hypervisor_main(void *dtb) {
+void hypervisor_main(const oa_hyp_boot_info_t *info) {
     u64 el = hyp_read_current_el();
     u64 entry;
+    void *dtb;
 
-    hyp_uart_init();
+    hyp_console_init(info->uart_base, info->uart_clock);
     hyp_puts("\n[hyp] EL2 boot\n");
     hyp_puts("[hyp] current_el=");
     hyp_putdec(el);
-    hyp_puts(" dtb=");
-    hyp_puthex((u64)(unsigned long)dtb);
     hyp_putc('\n');
 
     if (el != 2UL) {
@@ -78,21 +77,19 @@ void hypervisor_main(void *dtb) {
 
     hyp_vectors_install();
 
-    if (!dtb) {
-        dtb = (void *)HYP_DTB_ADDR;
-    }
+    dtb = (void *)info->dtb_addr;
     hyp_puts("[hyp] dtb=");
     hyp_puthex((u64)(unsigned long)dtb);
     hyp_putc('\n');
 
-    if (hyp_fdt_patch(dtb) != 0) {
+    if (hyp_fdt_patch(dtb, info->linux_mem_base, info->linux_mem_size) != 0) {
         hyp_puts("[hyp] fatal: FDT patch failed\n");
         hyp_halt();
     }
     hyp_puts("[hyp] fdt memory patched\n");
     hyp_fdt_log_chosen(dtb);
 
-    hyp_stage2_init();
+    hyp_stage2_init(info);
     hyp_stage2_enable();
     hyp_puts("[hyp] stage2 ready\n");
 
@@ -126,10 +123,10 @@ void hypervisor_main(void *dtb) {
         :
         : "x0", "memory");
 
-    entry = hyp_linux_entry(HYP_LINUX_LOAD_ADDR);
+    entry = hyp_linux_entry(info->linux_load_addr);
     if (!entry) {
         hyp_puts("[hyp] fatal: no valid Linux Image at ");
-        hyp_puthex(HYP_LINUX_LOAD_ADDR);
+        hyp_puthex(info->linux_load_addr);
         hyp_putc('\n');
         hyp_halt();
     }
@@ -144,6 +141,19 @@ void hypervisor_main(void *dtb) {
 void hyp_vectors_install(void) {
     u64 vbar = (u64)(unsigned long)el2_vectors;
     __asm__ volatile("msr vbar_el2, %0\nisb\n" : : "r"(vbar) : "memory");
+}
+
+void hyp_halt(void) {
+    for (;;) {
+        __asm__ volatile("wfi");
+    }
+}
+
+void hyp_qemu_exit(void) {
+    register u64 x0 __asm__("x0") = 0x18;    /* SYS_EXIT */
+    register u64 x1 __asm__("x1") = 0x20026; /* ADP_Stopped_ApplicationExit */
+    __asm__ volatile("hlt #0xf000" : "+r"(x0) : "r"(x1) : "memory");
+    hyp_halt();
 }
 
 void el2_sync_handler(hyp_trap_frame_t *frame) {

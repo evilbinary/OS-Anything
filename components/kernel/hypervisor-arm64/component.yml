@@ -1,7 +1,7 @@
 # OS-Anything
 # Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
-# Date: 2027-01-01
+# Date: 2027-01-02
 
 apiVersion: osa/v0
 kind: Component
@@ -9,7 +9,7 @@ id: hypervisor-arm64
 role: kernel
 version: 0.1.0
 status: experimental
-description: "独立 AArch64 EL2 Type-1 hypervisor：stage-2 隔离、EL2 异常向量、最小 PSCI 与 Linux EL1 引导。"
+description: "独立 AArch64 EL2 Type-1 hypervisor 核心：stage-2 隔离、EL2 异常向量、最小 PSCI 与 Linux EL1 引导；平台信息由 boot 组件注入，控制台复用 serial.v1 驱动组件。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -17,7 +17,7 @@ targets: [qemu]
 toolchains: [aarch64-none-elf]
 
 provides: []
-requires: []
+requires: [serial.v1]
 
 architectures: [arm64]
 
@@ -29,10 +29,10 @@ compatibility:
 implementations:
   default:
     source: src/hypervisor.c
-    description: AArch64 EL2 monitor 与 Linux 引导
+    description: AArch64 EL2 monitor 与 Linux 引导核心
     arm64:
       sources:
-        - src/uart.c
+        - src/console.c
         - src/fdt.c
         - src/stage2.c
         - src/psci.c

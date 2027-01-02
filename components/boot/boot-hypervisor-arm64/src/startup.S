@@ -29,7 +29,7 @@ _start:
     b 1b
 2:
     mov x0, x19
-    bl hypervisor_main
+    bl hyp_boot_main
 
 3:
     wfi

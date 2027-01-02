@@ -33,8 +33,12 @@ compatibility:
 implementations:
   default:
     source: src/startup.S
-    description: QEMU virt AArch64 EL2 入口与 linker script
+    description: QEMU virt AArch64 EL2 入口、平台 boot info 与 linker script
     kind: arm64-virt
     arm64:
+      sources:
+        - src/boot.c
+      include:
+        - include
       linker: linker.ld
       no_template: true
