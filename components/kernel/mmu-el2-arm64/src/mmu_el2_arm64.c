@@ -4,11 +4,11 @@
  * SPDX-License-Identifier: Apache-2.0
  * Date: 2027-01-02
  *
- * Minimal stage-2 translation for the QEMU virt AArch64 guest.
- * Memory layout is supplied by the boot component via oa_hyp_boot_info_t.
+ * Minimal AArch64 EL2 stage-2 translation for the QEMU virt guest.
+ * Memory layout is supplied by the caller (boot info via hypervisor).
  */
 
-#include "hyp.h"
+#include "mmu_el2.h"
 
 #define S2_DESC_VALID 0x1UL
 #define S2_DESC_TABLE 0x3UL
@@ -22,21 +22,20 @@
 #define S2_BLOCK_SIZE 0x200000UL
 #define S2_BLOCK_MASK (~(S2_BLOCK_SIZE - 1UL))
 
-static u64 s2_l1[512] __attribute__((aligned(4096)));
-static u64 s2_l2_low[512] __attribute__((aligned(4096)));
-static u64 s2_l2_ram[512] __attribute__((aligned(4096)));
+static unsigned long s2_l1[512] __attribute__((aligned(4096)));
+static unsigned long s2_l2_low[512] __attribute__((aligned(4096)));
+static unsigned long s2_l2_ram[512] __attribute__((aligned(4096)));
 
-static u64 hyp_phys_addr(const void *ptr) {
-    return (u64)(unsigned long)ptr;
-}
-
-void hyp_stage2_init(const oa_hyp_boot_info_t *info) {
-    u64 i;
-    u64 low_desc = S2_AF | S2_S2AP_RW | S2_MEMATTR_DEVICE | S2_DESC_BLOCK;
-    u64 ram_desc = S2_AF | S2_SH_IS | S2_S2AP_RW | S2_MEMATTR_NORMAL | S2_DESC_BLOCK;
-    u64 ram_base = info->ram_base;
-    u64 guest_base = info->linux_mem_base;
-    u64 guest_end = info->linux_mem_base + info->linux_mem_size;
+int mmu_el2_init(unsigned long ram_base, unsigned long guest_base,
+                 unsigned long guest_size) {
+    unsigned long i;
+    unsigned long low_desc =
+        S2_AF | S2_S2AP_RW | S2_MEMATTR_DEVICE | S2_DESC_BLOCK;
+    unsigned long ram_desc =
+        S2_AF | S2_SH_IS | S2_S2AP_RW | S2_MEMATTR_NORMAL | S2_DESC_BLOCK;
+    unsigned long guest_end = guest_base + guest_size;
+    unsigned long vtcr;
+    unsigned long vttbr;
 
     for (i = 0; i < 512; i++) {
         s2_l1[i] = 0;
@@ -51,7 +50,7 @@ void hyp_stage2_init(const oa_hyp_boot_info_t *info) {
 
     /* 1 GiB window starting at ram_base: guest RAM, hypervisor area unmapped. */
     for (i = 0; i < 512; i++) {
-        u64 pa = ram_base + i * S2_BLOCK_SIZE;
+        unsigned long pa = ram_base + i * S2_BLOCK_SIZE;
         if (pa < guest_base || pa >= guest_end) {
             s2_l2_ram[i] = 0;
         } else {
@@ -59,15 +58,9 @@ void hyp_stage2_init(const oa_hyp_boot_info_t *info) {
         }
     }
 
-    s2_l1[0] = (hyp_phys_addr(s2_l2_low) & ~0xFFFUL) | S2_DESC_TABLE;
+    s2_l1[0] = ((unsigned long)s2_l2_low & ~0xFFFUL) | S2_DESC_TABLE;
     s2_l1[(ram_base >> 30) & 0x1FFUL] =
-        (hyp_phys_addr(s2_l2_ram) & ~0xFFFUL) | S2_DESC_TABLE;
-}
-
-void hyp_stage2_enable(void) {
-    u64 vtcr;
-    u64 vttbr;
-    u64 hcr;
+        ((unsigned long)s2_l2_ram & ~0xFFFUL) | S2_DESC_TABLE;
 
     /*
      * T0SZ=25 (39-bit IPA, 512 GiB), SL0=1 (level 1), IRGN0/ORGN0=WB,
@@ -75,7 +68,7 @@ void hyp_stage2_enable(void) {
      */
     vtcr = (25UL << 0) | (1UL << 6) | (1UL << 8) | (1UL << 10) |
            (3UL << 12) | (0UL << 14) | (2UL << 16) | (1UL << 31);
-    vttbr = (hyp_phys_addr(s2_l1) & ~0xFFFUL) | (1UL << 48);
+    vttbr = ((unsigned long)s2_l1 & ~0xFFFUL) | (1UL << 48);
 
     __asm__ volatile(
         "dsb ishst\n"
@@ -85,16 +78,20 @@ void hyp_stage2_enable(void) {
         :
         : "r"(vtcr), "r"(vttbr)
         : "memory");
+    return 0;
+}
 
-    /* HCR_EL2: RW=1, VM=1, TSC=1; E2H=0, IMO/FMO=0 (physical IRQ/FIQ to EL1). */
-    hcr = (1UL << 31) | (1UL << 0) | (1UL << 19);
+int mmu_el2_enable(void) {
     __asm__ volatile(
-        "msr hcr_el2, %0\n"
+        "mrs x0, hcr_el2\n"
+        "orr x0, x0, #1\n"
+        "msr hcr_el2, x0\n"
         "isb\n"
         "tlbi vmalls12e1is\n"
         "dsb ish\n"
         "isb\n"
         :
-        : "r"(hcr)
-        : "memory");
+        :
+        : "x0", "memory");
+    return 0;
 }

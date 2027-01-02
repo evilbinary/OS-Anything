@@ -1,0 +1,48 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2027-01-02
+
+apiVersion: osa/v0
+kind: Interface
+id: psci.v1
+version: 1.0.0
+status: experimental
+summary: PSCI 0.2 协议处理。负责函数 ID、返回值与 FEATURES/AFFINITY 语义；CPU_OFF/SYSTEM_OFF/SYSTEM_RESET 通过注册的电源动作回调交给调用者执行。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+types:
+  psci_power_action_t:
+    kind: alias
+    of: "void (*)(unsigned int)"
+
+methods:
+  - name: psci_init
+    summary: 注册 CPU_OFF/SYSTEM_OFF/SYSTEM_RESET 的电源动作回调。
+    inputs:
+      - { name: handler, type: psci_power_action_t }
+    output: i32
+    side_effects: none
+    invariants:
+      - handler 接收 PSCI_ACTION_* 动作编号
+      - handler 为 NULL 时只返回协议结果，不执行电源动作
+    errors: [OA_EINVAL]
+
+  - name: psci_handle
+    summary: 处理一次 PSCI 调用，返回 PSCI 规定的返回值。
+    inputs:
+      - { name: fn, type: "unsigned long" }
+      - { name: a1, type: "unsigned long" }
+      - { name: a2, type: "unsigned long" }
+      - { name: a3, type: "unsigned long" }
+    output: "unsigned long"
+    side_effects: external
+    invariants:
+      - fn 为 PSCI 函数 ID，a1..a3 为参数
+      - CPU_OFF/SYSTEM_OFF/SYSTEM_RESET 先触发已注册的电源动作回调，再返回
+      - 未支持函数返回 PSCI_RET_NOT_SUPPORTED
+
+compatibility:
+  abi: function-call
+  languages: [c]

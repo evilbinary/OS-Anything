@@ -43,23 +43,23 @@ static void *hyp_el2_dispatch(struct exception_el2_frame *frame,
         ec = (u32)((esr >> 26) & 0x3FUL);
 
         if (ec == 0x16U || ec == 0x17U) { /* HVC / SMC */
-            frame->x[0] = hyp_psci_handle(
+            frame->x[0] = psci_handle(
                 frame->x[0], frame->x[1], frame->x[2], frame->x[3]);
             return frame;
         }
 
         if (ec == 0x24U || ec == 0x20U) { /* Data/Instruction abort from lower EL */
-            console_puts("\n[hyp] guest abort ec=");
-            console_puthex(ec);
-            console_puts(" esr=");
-            console_puthex(esr);
-            console_puts(" far=");
-            console_puthex(exception_el2_far());
-            console_puts(" hpfar=");
-            console_puthex(exception_el2_hpfar());
-            console_puts(" elr=");
-            console_puthex(frame->elr);
-            console_putc('\n');
+            serial_puts("\n[hyp] guest abort ec=");
+            hyp_puthex(ec);
+            serial_puts(" esr=");
+            hyp_puthex(esr);
+            serial_puts(" far=");
+            hyp_puthex(exception_el2_far());
+            serial_puts(" hpfar=");
+            hyp_puthex(exception_el2_hpfar());
+            serial_puts(" elr=");
+            hyp_puthex(frame->elr);
+            serial_putc('\n');
             hyp_halt();
             return frame;
         }
@@ -69,28 +69,36 @@ static void *hyp_el2_dispatch(struct exception_el2_frame *frame,
             return frame;
         }
 
-        console_puts("\n[hyp] unhandled lower sync ec=");
-        console_puthex(ec);
-        console_puts(" esr=");
-        console_puthex(esr);
-        console_puts(" elr=");
-        console_puthex(frame->elr);
-        console_putc('\n');
+        serial_puts("\n[hyp] unhandled lower sync ec=");
+        hyp_puthex(ec);
+        serial_puts(" esr=");
+        hyp_puthex(esr);
+        serial_puts(" elr=");
+        hyp_puthex(frame->elr);
+        serial_putc('\n');
         hyp_halt();
         return frame;
     }
 
-    console_puts("\n[hyp] unexpected EL2 exception kind=");
-    console_puthex((u64)kind);
-    console_puts(" esr=");
-    console_puthex(exception_el2_esr());
-    console_puts(" elr=");
-    console_puthex(frame ? frame->elr : 0UL);
-    console_puts(" far=");
-    console_puthex(exception_el2_far());
-    console_putc('\n');
+    serial_puts("\n[hyp] unexpected EL2 exception kind=");
+    hyp_puthex((u64)kind);
+    serial_puts(" esr=");
+    hyp_puthex(exception_el2_esr());
+    serial_puts(" elr=");
+    hyp_puthex(frame ? frame->elr : 0UL);
+    serial_puts(" far=");
+    hyp_puthex(exception_el2_far());
+    serial_putc('\n');
     hyp_halt();
     return frame;
+}
+
+static void hyp_psci_power_action(unsigned int action) {
+    if (action == PSCI_ACTION_SYSTEM_OFF || action == PSCI_ACTION_SYSTEM_RESET) {
+        hyp_qemu_exit();
+        return;
+    }
+    hyp_halt();
 }
 
 void hypervisor_main(const oa_hyp_boot_info_t *info) {
@@ -98,35 +106,33 @@ void hypervisor_main(const oa_hyp_boot_info_t *info) {
     u64 entry;
     void *dtb;
 
-    console_init_with_base(info->uart_base, (unsigned int)info->uart_clock);
-    console_puts("\n[hyp] EL2 boot\n");
-    console_puts("[hyp] current_el=");
-    console_putdec(el);
-    console_putc('\n');
+    serial_puts("[hyp] current_el=");
+    hyp_putdec(el);
+    serial_putc('\n');
 
     if (el != 2UL) {
-        console_puts("[hyp] fatal: not running at EL2\n");
+        serial_puts("[hyp] fatal: not running at EL2\n");
         hyp_halt();
     }
 
     exception_el2_init();
     exception_el2_set_dispatch(hyp_el2_dispatch);
+    psci_init(hyp_psci_power_action);
 
     dtb = (void *)info->dtb_addr;
-    console_puts("[hyp] dtb=");
-    console_puthex((u64)(unsigned long)dtb);
-    console_putc('\n');
 
-    if (hyp_fdt_patch(dtb, info->linux_mem_base, info->linux_mem_size) != 0) {
-        console_puts("[hyp] fatal: FDT patch failed\n");
-        hyp_halt();
-    }
-    console_puts("[hyp] fdt memory patched\n");
-    hyp_fdt_log_chosen(dtb);
+    /* HCR_EL2: RW=1 (EL1 AArch64), TSC=1 (trap SMC); VM is set by mmu.el2. */
+    __asm__ volatile(
+        "mov x0, %0\n"
+        "msr hcr_el2, x0\n"
+        "isb\n"
+        :
+        : "r"((1UL << 31) | (1UL << 19))
+        : "x0", "memory");
 
-    hyp_stage2_init(info);
-    hyp_stage2_enable();
-    console_puts("[hyp] stage2 ready\n");
+    mmu_el2_init(info->ram_base, info->linux_mem_base, info->linux_mem_size);
+    mmu_el2_enable();
+    serial_puts("[hyp] stage2 ready\n");
 
     /* Allow EL1 to use the physical counter/timer and FP/SIMD. */
     __asm__ volatile(
@@ -160,15 +166,15 @@ void hypervisor_main(const oa_hyp_boot_info_t *info) {
 
     entry = hyp_linux_entry(info->linux_load_addr);
     if (!entry) {
-        console_puts("[hyp] fatal: no valid Linux Image at ");
-        console_puthex(info->linux_load_addr);
-        console_putc('\n');
+        serial_puts("[hyp] fatal: no valid Linux Image at ");
+        hyp_puthex(info->linux_load_addr);
+        serial_putc('\n');
         hyp_halt();
     }
-    console_puts("[hyp] linux entry=");
-    console_puthex(entry);
-    console_putc('\n');
-    console_puts("[hyp] jumping to linux\n");
+    serial_puts("[hyp] linux entry=");
+    hyp_puthex(entry);
+    serial_putc('\n');
+    serial_puts("[hyp] jumping to linux\n");
 
     exception_el2_enter(entry, 0x3c5UL, (u64)(unsigned long)dtb);
 }

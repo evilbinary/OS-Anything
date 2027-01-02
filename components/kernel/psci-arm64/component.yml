@@ -5,18 +5,18 @@
 
 apiVersion: osa/v0
 kind: Component
-id: console-serial
-role: service
+id: psci-arm64
+role: kernel
 version: 0.1.0
 status: experimental
-description: "串口控制台组件：实现 console.v1，基于 serial.v1 驱动提供字符、字符串、十进制和十六进制输出。"
+description: "AArch64 PSCI 0.2 协议处理组件：VERSION/FEATURES/AFFINITY_INFO/CPU_ON/CPU_OFF/SYSTEM_OFF/SYSTEM_RESET，电源动作通过回调交给 hypervisor。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
-targets: [qemu, metal]
+targets: [qemu]
 toolchains: [aarch64-none-elf]
 
-provides: [console.v1]
+provides: [psci.v1]
 requires: [serial.v1]
 
 architectures: [arm64]
@@ -28,8 +28,8 @@ compatibility:
 
 implementations:
   default:
-    source: src/console_serial.c
-    description: console.v1 over serial.v1
+    source: src/psci_arm64.c
+    description: PSCI 0.2 协议处理与电源动作回调
     arm64:
       include:
         - include

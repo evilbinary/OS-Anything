@@ -1,0 +1,43 @@
+# OS-Anything
+# Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+# Date: 2027-01-02
+
+apiVersion: osa/v0
+kind: Interface
+id: mmu.el2.v1
+version: 1.0.0
+status: experimental
+summary: EL2 stage-2 地址翻译（IPA → PA）。建立 stage-2 页表、配置 VTCR_EL2/VTTBR_EL2，并使能 VM 隔离；不负责 guest 内部 stage-1 页表。
+author: "evilbinary <rootntsd@gmail.com>"
+license: Apache-2.0
+
+methods:
+  - name: mmu_el2_init
+    summary: 按内存布局建立 stage-2 页表并写入 VTCR_EL2/VTTBR_EL2。
+    inputs:
+      - { name: ram_base, type: "unsigned long" }
+      - { name: guest_base, type: "unsigned long" }
+      - { name: guest_size, type: "unsigned long" }
+    output: i32
+    side_effects: none
+    invariants:
+      - ram_base 为物理 RAM 起始地址
+      - 只映射 [guest_base, guest_base + guest_size) 范围内的 guest RAM
+      - 低 1 GiB 映射为 Device MMIO
+      - 必须在 mmu_el2_enable 之前调用
+    errors: [OA_EINVAL]
+
+  - name: mmu_el2_enable
+    summary: 置 HCR_EL2.VM 使能 stage-2 并执行 TLB 失效。
+    inputs: []
+    output: i32
+    side_effects: none
+    invariants:
+      - 必须在 mmu_el2_init 之后调用
+      - 保留 HCR_EL2 其他控制位
+      - 执行架构要求的屏障
+
+compatibility:
+  abi: function-call
+  languages: [c]

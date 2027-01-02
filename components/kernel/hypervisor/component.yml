@@ -5,11 +5,11 @@
 
 apiVersion: osa/v0
 kind: Component
-id: hypervisor-arm64
+id: hypervisor
 role: kernel
 version: 0.1.0
 status: experimental
-description: "独立 AArch64 EL2 Type-1 hypervisor 核心：stage-2 隔离、最小 PSCI 与 Linux EL1 引导；异常入口由 exception.el2.v1 提供，控制台由 console.v1 提供，平台信息由 boot 组件注入。"
+description: "独立 AArch64 EL2 Type-1 hypervisor 核心：HVC/SMC 陷入分发与 Linux EL1 引导；stage-2 由 mmu.el2.v1 提供，异常入口由 exception.el2.v1 提供，PSCI 由 psci.v1 提供，控制台直接复用 serial.v1 驱动组件，平台信息由 boot 组件注入。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -17,7 +17,7 @@ targets: [qemu]
 toolchains: [aarch64-none-elf]
 
 provides: []
-requires: [console.v1, exception.el2.v1]
+requires: [serial.v1, exception.el2.v1, psci.v1, mmu.el2.v1]
 
 architectures: [arm64]
 
@@ -31,9 +31,5 @@ implementations:
     source: src/hypervisor.c
     description: AArch64 EL2 monitor 与 Linux 引导核心
     arm64:
-      sources:
-        - src/fdt.c
-        - src/stage2.c
-        - src/psci.c
       include:
         - include

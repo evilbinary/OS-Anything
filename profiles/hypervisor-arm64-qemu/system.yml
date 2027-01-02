@@ -31,9 +31,10 @@ verify:
     - "[guest] shell ready"
 
 components:
-  hypervisor: hypervisor-arm64@0.1.0
+  hypervisor: hypervisor@0.1.0
   exception: exception-el2-arm64@0.1.0
-  console: console-serial@0.1.0
+  psci: psci-arm64@0.1.0
+  mmu: mmu-el2-arm64@0.1.0
   uart: uart-pl011@0.1.0
 
 build:

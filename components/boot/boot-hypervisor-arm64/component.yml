@@ -9,7 +9,7 @@ id: boot-hypervisor-arm64
 role: boot
 version: 0.1.0
 status: experimental
-description: "QEMU virt AArch64 EL2 启动入口：保存 DTB、设置 EL2 栈、清 BSS 并跳转 hypervisor_main。"
+description: "QEMU virt AArch64 EL2 启动入口：设置 EL2 栈、清 BSS、初始化串口与准备 guest FDT，然后跳转 hypervisor_main。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -17,7 +17,7 @@ targets: [qemu]
 toolchains: [aarch64-none-elf]
 
 provides: []
-requires: []
+requires: [serial.v1]
 
 architectures: [arm64]
 entry: elf
@@ -33,11 +33,12 @@ compatibility:
 implementations:
   default:
     source: src/startup.S
-    description: QEMU virt AArch64 EL2 入口、平台 boot info 与 linker script
+    description: QEMU virt AArch64 EL2 入口、平台 boot info、guest FDT 准备与 linker script
     kind: arm64-virt
     arm64:
       sources:
         - src/boot.c
+        - src/fdt.c
       include:
         - include
       linker: linker.ld

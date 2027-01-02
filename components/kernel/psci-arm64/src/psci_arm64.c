@@ -2,12 +2,14 @@
  * OS-Anything
  * Copyright (C) 2026 evilbinary <rootntsd@gmail.com>
  * SPDX-License-Identifier: Apache-2.0
- * Date: 2027-01-01
+ * Date: 2027-01-02
  *
- * Minimal PSCI 0.2 handler for a single-vCPU Linux guest.
+ * PSCI 0.2 protocol handler. Power actions are delegated to a registered
+ * callback so the caller (hypervisor) owns halt/exit/scheduling policy.
  */
 
-#include "hyp.h"
+#include "psci.h"
+#include "serial.h"
 
 #define PSCI_VERSION 0x84000000UL
 #define PSCI_CPU_OFF 0x84000002UL
@@ -19,13 +21,21 @@
 #define PSCI_SYSTEM_RESET 0x84000009UL
 #define PSCI_FEATURES 0x8400000AUL
 
-#define PSCI_RET_SUCCESS 0UL
-#define PSCI_RET_NOT_SUPPORTED (~0UL)
-#define PSCI_RET_INVALID_PARAMS (~1UL)
-
+static psci_power_action_t g_power_action;
 static int g_version_logged;
 
-u64 hyp_psci_handle(u64 fn, u64 a1, u64 a2, u64 a3) {
+static void psci_log_hex(unsigned long value) {
+    serial_puts("0x");
+    serial_puthex(value);
+}
+
+int psci_init(psci_power_action_t handler) {
+    g_power_action = handler;
+    return 0;
+}
+
+unsigned long psci_handle(unsigned long fn, unsigned long a1, unsigned long a2,
+                          unsigned long a3) {
     (void)a2;
     (void)a3;
 
@@ -33,7 +43,7 @@ u64 hyp_psci_handle(u64 fn, u64 a1, u64 a2, u64 a3) {
     case PSCI_VERSION:
         if (!g_version_logged) {
             g_version_logged = 1;
-            console_puts("[hyp] psci version 0.2\n");
+            serial_puts("[hyp] psci version 0.2\n");
         }
         return 0x00000002UL;
     case PSCI_MIGRATE_INFO_TYPE:
@@ -50,24 +60,30 @@ u64 hyp_psci_handle(u64 fn, u64 a1, u64 a2, u64 a3) {
         return PSCI_RET_NOT_SUPPORTED;
     case PSCI_CPU_ON_32:
     case PSCI_CPU_ON_64:
-        console_puts("[hyp] psci cpu_on unsupported\n");
+        serial_puts("[hyp] psci cpu_on unsupported\n");
         return PSCI_RET_NOT_SUPPORTED;
     case PSCI_CPU_OFF:
-        console_puts("[hyp] psci cpu_off\n");
-        hyp_halt();
+        serial_puts("[hyp] psci cpu_off\n");
+        if (g_power_action) {
+            g_power_action(PSCI_ACTION_CPU_OFF);
+        }
         return PSCI_RET_SUCCESS;
     case PSCI_SYSTEM_OFF:
-        console_puts("[hyp] psci system_off\n");
-        hyp_qemu_exit();
+        serial_puts("[hyp] psci system_off\n");
+        if (g_power_action) {
+            g_power_action(PSCI_ACTION_SYSTEM_OFF);
+        }
         return PSCI_RET_SUCCESS;
     case PSCI_SYSTEM_RESET:
-        console_puts("[hyp] psci system_reset\n");
-        hyp_qemu_exit();
+        serial_puts("[hyp] psci system_reset\n");
+        if (g_power_action) {
+            g_power_action(PSCI_ACTION_SYSTEM_RESET);
+        }
         return PSCI_RET_SUCCESS;
     default:
-        console_puts("[hyp] psci unsupported fn=");
-        console_puthex(fn);
-        console_putc('\n');
+        serial_puts("[hyp] psci unsupported fn=");
+        psci_log_hex(fn);
+        serial_putc('\n');
         return PSCI_RET_NOT_SUPPORTED;
     }
 }
