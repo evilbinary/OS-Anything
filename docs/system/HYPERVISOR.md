@@ -59,13 +59,22 @@ QEMU TCG 支持 ARMv8 EL2、stage-2 和 GICv3，可在 Windows/Linux 宿主机
    - 按 role 归属 `components/kernel/`；`requires: [serial.v1, exception.el2.v1, psci.v1, mmu.el2.v1]`，
      不内置 UART 驱动、异常向量表、PSCI 协议实现或 stage-2 页表，控制台直接
      复用 `serial.v1` 驱动组件。
-   - EL2 monitor 核心：
-     - EL2 控制寄存器初始化（`HCR_EL2` 的 RW/TSC 策略等）
-     - 通过 `mmu.el2.v1` 建立并启用 stage-2 隔离（地址来自 `oa_hyp_boot_info_t`）
-     - 陷入策略分发：按 `ESR_EL2.EC` 处理 HVC/SMC（转发 `psci.v1`）、
-       stage-2 abort、WFI/WFE，以及 unexpected 异常诊断
-     - 电源动作策略：CPU_OFF 停机、SYSTEM_OFF/RESET 退出
-     - 跳转 EL1 启动 Linux
+   - 架构无关核心 `src/hypervisor.c` + `include/hyp.h`：
+     - 定义 `hyp_arch_ops_t` 后端接口（`init`、`prepare_guest`、
+       `enter_guest`、`hypercall`、`halt`、`power_off`、`reset`）；
+     - 启动编排：调用后端 `init()`、输出 guest 入口并调用 `enter_guest()`；
+     - guest 退出策略分发 `hyp_handle_exit()`：HVC/SMC 转 `hypercall`、
+       MMIO/WFI/IRQ/FIQ/FATAL 统一日志与停机策略；
+     - 通过 `serial.v1` 输出通用日志。
+   - AArch64 EL2 后端 `src/arch/arm64/hyp_arch_arm64.c`：
+     - 校验 `CurrentEL=2`，初始化 `exception.el2.v1`、`psci.v1`、`mmu.el2.v1`；
+     - 配置 `HCR_EL2`（RW/TSC，VM 由 mmu.el2 设置）、`CNTHCTL_EL2`、
+       `CPTR_EL2`、`ICC_SRE_EL2` 与 guest EL1 初始状态；
+     - 把 `ESR_EL2.EC` 解码成通用 `hyp_exit_t`，交核心 `hyp_handle_exit()`；
+     - 校验 Linux Image（`MZ`/`ARMd`），通过 `exception_el2_enter()` 进入 EL1；
+     - semihosting 退出/复位与 `wfi` 停机实现。
+   - 后续 RISC-V/x86 只需新增对应 `hyp_arch_ops_t` 后端和架构接口组件，
+     核心启动/退出策略不变。
 
 3. `components/kernel/exception-el2-arm64/`
    - `role: kernel`，`provides: [exception.el2.v1]`，`architectures: [arm64]`

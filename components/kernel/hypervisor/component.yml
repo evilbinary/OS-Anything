@@ -9,7 +9,7 @@ id: hypervisor
 role: kernel
 version: 0.1.0
 status: experimental
-description: "独立 AArch64 EL2 Type-1 hypervisor 核心：HVC/SMC 陷入分发与 Linux EL1 引导；stage-2 由 mmu.el2.v1 提供，异常入口由 exception.el2.v1 提供，PSCI 由 psci.v1 提供，控制台直接复用 serial.v1 驱动组件，平台信息由 boot 组件注入。"
+description: "架构无关 hypervisor 核心：启动编排、guest 入口与退出策略分发；当前提供 AArch64 EL2 后端，stage-2/异常/PSCI 由 mmu.el2.v1/exception.el2.v1/psci.v1 提供，控制台复用 serial.v1，平台信息由 boot 组件注入。"
 author: "evilbinary <rootntsd@gmail.com>"
 license: Apache-2.0
 language: c
@@ -29,7 +29,9 @@ compatibility:
 implementations:
   default:
     source: src/hypervisor.c
-    description: AArch64 EL2 monitor 与 Linux 引导核心
+    description: 架构无关 hypervisor 核心 + AArch64 EL2 后端
     arm64:
+      sources:
+        - src/arch/arm64/hyp_arch_arm64.c
       include:
         - include
